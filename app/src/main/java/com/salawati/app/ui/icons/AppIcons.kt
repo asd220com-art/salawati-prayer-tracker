@@ -50,10 +50,7 @@ object AppIcons {
     }
 
     val Fajr: ImageVector by lazy {
-        strokeIcon(
-            "Fajr",
-            listOf("M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z")
-        )
+        strokeIcon("Fajr", listOf("M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"))
     }
 
     val Dhuhr: ImageVector by lazy {
@@ -77,17 +74,11 @@ object AppIcons {
     }
 
     val Maghrib: ImageVector by lazy {
-        strokeIcon(
-            "Maghrib",
-            listOf("M5 15a7 7 0 0114 0M3 15h18M6 18.5h12M9 22h6")
-        )
+        strokeIcon("Maghrib", listOf("M5 15a7 7 0 0114 0M3 15h18M6 18.5h12M9 22h6"))
     }
 
     val Isha: ImageVector by lazy {
-        strokeIcon(
-            "Isha",
-            listOf("M19 14.5A7.5 7.5 0 019.5 5a7.5 7.5 0 109.5 9.5zM17 3v4M15 5h4")
-        )
+        strokeIcon("Isha", listOf("M19 14.5A7.5 7.5 0 019.5 5a7.5 7.5 0 109.5 9.5zM17 3v4M15 5h4"))
     }
 
     val Group: ImageVector by lazy {
@@ -126,10 +117,49 @@ object AppIcons {
         )
     }
 
+    val Check: ImageVector by lazy {
+        strokeIcon("Check", listOf("M5 13l4.5 4.5L19 7"), strokeWidth = 2.6f)
+    }
+
+    val Star: ImageVector by lazy {
+        fillIcon(
+            "Star",
+            listOf("M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 7.1-1.01z")
+        )
+    }
+
+    val Trophy: ImageVector by lazy {
+        fillIcon(
+            "Trophy",
+            listOf("M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0011 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 003.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z")
+        )
+    }
+
+    val Person: ImageVector by lazy {
+        fillIcon(
+            "Person",
+            listOf("M12 4a4 4 0 100 8 4 4 0 000-8zm0 10c-4.42 0-8 1.79-8 4v2h16v-2c0-2.21-3.58-4-8-4z")
+        )
+    }
+
+    val Cloud: ImageVector by lazy {
+        fillIcon(
+            "Cloud",
+            listOf("M19.35 10.04A7.49 7.49 0 0012 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 000 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z")
+        )
+    }
+
+    val Palette: ImageVector by lazy {
+        fillIcon(
+            "Palette",
+            listOf("M12 3a9 9 0 000 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z")
+        )
+    }
+
     val NavPrayers: ImageVector by lazy {
         fillIcon(
             "NavPrayers",
-            listOf("M4 5h16v3.5H4zM4 10.3h16v3.5H4zM4 15.5h16V19H4z")
+            listOf("M18.5 14.5A7 7 0 019.5 5.5a6.9 6.9 0 01.7-3A9 9 0 1021.5 13.8a6.9 6.9 0 01-3 .7z")
         )
     }
 
@@ -144,6 +174,13 @@ object AppIcons {
         fillIcon(
             "NavSettings",
             listOf("M3 6h9v2H3zm13 0h5v2h-5zM12 4h4v6h-4zM3 16h5v2H3zm9 0h9v2h-9zM8 14h4v6H8z")
+        )
+    }
+
+    val Edit: ImageVector by lazy {
+        fillIcon(
+            "Edit",
+            listOf("M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z")
         )
     }
 

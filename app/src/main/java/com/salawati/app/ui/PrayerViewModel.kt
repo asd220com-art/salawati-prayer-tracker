@@ -5,14 +5,19 @@ import androidx.lifecycle.AndroidViewModel
 import com.salawati.app.data.PrayerStorage
 import com.salawati.app.model.AppPayload
 import com.salawati.app.model.AppSettings
+import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.BackupEntry
+import com.salawati.app.model.BadgeInfo
 import com.salawati.app.model.ComputedStats
 import com.salawati.app.model.Prayer
 import com.salawati.app.model.PrayerCounts
 import com.salawati.app.model.PrayerStatus
 import com.salawati.app.model.QadaInfo
+import com.salawati.app.model.RewardsInfo
 import com.salawati.app.model.StatsPeriod
 import com.salawati.app.model.StreakInfo
+import com.salawati.app.model.SunnahPrayer
+import com.salawati.app.model.UserProfile
 import com.salawati.app.util.DateUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +28,7 @@ data class UiState(
     val todayKey: String = DateUtils.todayKey(),
     val selectedDateKey: String = DateUtils.todayKey(),
     val data: Map<String, Map<String, String>> = emptyMap(),
+    val sunnah: Map<String, Set<String>> = emptyMap(),
     val settings: AppSettings = AppSettings(),
     val backups: List<BackupEntry> = emptyList(),
     val statsPeriod: StatsPeriod = StatsPeriod.ALL,
@@ -47,6 +53,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             todayKey = today,
             selectedDateKey = today,
             data = p.data,
+            sunnah = p.sunnah,
             settings = p.settings,
             backups = p.backups,
             saveVerified = if (p.settings.lastSave.isNotBlank()) true else null,
@@ -90,6 +97,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             showToast("هذا اليوم لم يأتِ بعد")
             return
         }
+        val prevDay = _state.value.data[dateKey]
+        val wasComplete = countDone(prevDay) == 5
+
         _state.update { st ->
             val newData = st.data.toMutableMap()
             val dayMap = (newData[dateKey] ?: emptyMap()).toMutableMap()
@@ -110,6 +120,45 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         persist()
+
+        val nowComplete = countDone(_state.value.data[dateKey]) == 5
+        if (!wasComplete && nowComplete) {
+            showToast("ما شاء الله! أتممت صلوات اليوم كاملة (+25 نقطة)")
+        } else if (status == PrayerStatus.JAMAA) {
+            showToast("+20 نقطة — تقبّل الله صلاتك في جماعة")
+        } else if (status == PrayerStatus.ALONE) {
+            showToast("+10 نقاط — تقبّل الله صلاتك")
+        }
+    }
+
+    fun toggleSunnah(sunnahPrayer: SunnahPrayer) {
+        val dateKey = _state.value.selectedDateKey
+        if (dateKey > _state.value.todayKey) {
+            showToast("هذا اليوم لم يأتِ بعد")
+            return
+        }
+        var added = false
+        _state.update { st ->
+            val newSunnah = st.sunnah.toMutableMap()
+            val daySet = (newSunnah[dateKey] ?: emptySet()).toMutableSet()
+            if (daySet.contains(sunnahPrayer.id)) {
+                daySet.remove(sunnahPrayer.id)
+                added = false
+            } else {
+                daySet.add(sunnahPrayer.id)
+                added = true
+            }
+            if (daySet.isEmpty()) {
+                newSunnah.remove(dateKey)
+            } else {
+                newSunnah[dateKey] = daySet
+            }
+            st.copy(sunnah = newSunnah)
+        }
+        persist()
+        if (added) {
+            showToast("+5 نقاط — ${sunnahPrayer.label} ${sunnahPrayer.prayer.arabicName}")
+        }
     }
 
     fun setPeriod(period: StatsPeriod) {
@@ -119,6 +168,47 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     fun setAccent(accentHex: String) {
         _state.update { it.copy(settings = it.settings.copy(accent = accentHex)) }
         persist()
+    }
+
+    fun setBackgroundTheme(theme: BackgroundTheme) {
+        _state.update { it.copy(settings = it.settings.copy(backgroundTheme = theme.id)) }
+        persist()
+        showToast("تم تطبيق خلفية ${theme.label}")
+    }
+
+    fun completeOnboarding() {
+        _state.update { it.copy(settings = it.settings.copy(onboardingDone = true)) }
+        persist()
+    }
+
+    fun signInProfile(displayName: String, email: String, isGoogleConnected: Boolean = false) {
+        val cleanName = displayName.trim().ifBlank { "مستخدم صلواتي" }
+        val cleanEmail = email.trim()
+        val profile = UserProfile(
+            signedIn = true,
+            displayName = cleanName,
+            email = cleanEmail,
+            isGoogleConnected = isGoogleConnected,
+            lastSyncTime = if (isGoogleConnected) DateUtils.nowTimestamp() else ""
+        )
+        _state.update {
+            it.copy(
+                settings = it.settings.copy(
+                    onboardingDone = true,
+                    userProfile = profile
+                )
+            )
+        }
+        persist()
+        showToast("أهلاً بك يا $cleanName")
+    }
+
+    fun signOutProfile() {
+        _state.update {
+            it.copy(settings = it.settings.copy(userProfile = UserProfile()))
+        }
+        persist()
+        showToast("تم تسجيل الخروج")
     }
 
     fun qadaTap(prayer: Prayer) {
@@ -158,6 +248,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             AppPayload(
                 v = 2,
                 data = st.data,
+                sunnah = st.sunnah,
                 settings = st.settings,
                 backups = st.backups
             )
@@ -166,15 +257,23 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun importJson(rawText: String): Boolean {
         val parsed = PrayerStorage.parsePayload(rawText) ?: return false
-        _state.update {
-            it.copy(
+        _state.update { st ->
+            st.copy(
                 data = parsed.data,
-                settings = parsed.settings,
+                sunnah = parsed.sunnah,
+                settings = parsed.settings.copy(
+                    onboardingDone = true,
+                    userProfile = if (parsed.settings.userProfile.signedIn) {
+                        parsed.settings.userProfile
+                    } else {
+                        st.settings.userProfile
+                    }
+                ),
                 backups = parsed.backups
             )
         }
         persist()
-        showToast("تم الاستيراد")
+        showToast("تم الاستيراد بنجاح")
         return true
     }
 
@@ -190,6 +289,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update {
             it.copy(
                 data = chosen.data,
+                sunnah = chosen.sunnah,
                 settings = it.settings.copy(
                     qadaDone = chosen.qadaDone,
                     qadaLog = chosen.qadaLog
@@ -205,6 +305,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update {
             it.copy(
                 data = emptyMap(),
+                sunnah = emptyMap(),
                 settings = it.settings.copy(
                     qadaDone = emptyMap(),
                     qadaLog = emptyList()
@@ -235,6 +336,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             AppPayload(
                 v = 2,
                 data = st.data,
+                sunnah = st.sunnah,
                 settings = newSettings,
                 backups = st.backups
             )
@@ -254,6 +356,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             tag = tag,
             days = st.data.size,
             data = st.data.mapValues { it.value.toMap() },
+            sunnah = st.sunnah.mapValues { it.value.toSet() },
             qadaDone = st.settings.qadaDone.toMap(),
             qadaLog = st.settings.qadaLog.toList()
         )
@@ -261,7 +364,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun performDailyBackupIfNeeded(): Boolean {
         val st = _state.value
-        if (st.data.isEmpty()) return false
+        if (st.data.isEmpty() && st.sunnah.isEmpty()) return false
         val already = st.backups.any { it.t == st.todayKey && it.tag.isEmpty() }
         if (already) return false
         val updated = buildList {
@@ -273,6 +376,26 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     companion object {
+        private val MOTIVATIONAL_QUOTES = listOf(
+            "«صلاة الجماعة تفضل صلاة الفذ بسبع وعشرين درجة»",
+            "«ركعتا الفجر خيرٌ من الدنيا وما فيها»",
+            "«من صلى البردين دخل الجنة»",
+            "«أقرب ما يكون العبد من ربه وهو ساجد»",
+            "«إن الصلاة كانت على المؤمنين كتاباً موقوتاً»",
+            "«بشّر المشّائين في الظلم إلى المساجد بالنور التام يوم القيامة»",
+            "«أحب الأعمال إلى الله الصلاة على وقتها»"
+        )
+
+        private val LEVEL_THRESHOLDS = listOf(
+            0 to "مبتدئ",
+            100 to "مجتهد",
+            300 to "مواظب",
+            600 to "حريص",
+            1000 to "مُتقِن",
+            1600 to "قدوة",
+            2500 to "إمام الهمة"
+        )
+
         fun countDone(dayMap: Map<String, String>?): Int {
             if (dayMap == null) return 0
             return Prayer.entries.count { !dayMap[it.id].isNullOrBlank() }
@@ -376,6 +499,77 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 total += x
             }
             return QadaInfo(remainingByPrayer = remaining, total = total)
+        }
+
+        fun computeRewards(
+            data: Map<String, Map<String, String>>,
+            sunnah: Map<String, Set<String>>,
+            todayKey: String
+        ): RewardsInfo {
+            var xp = 0
+            var totalLogged = 0
+            var totalJamaa = 0
+            var fullDays = 0
+            var fajrJamaa = 0
+
+            data.values.forEach { day ->
+                val done = countDone(day)
+                totalLogged += done
+                if (done == 5) xp += 25
+                if (isFullJamaa(day)) fullDays++
+                if (day[Prayer.FAJR.id] == PrayerStatus.JAMAA.id) fajrJamaa++
+                Prayer.entries.forEach { p ->
+                    when (day[p.id]) {
+                        PrayerStatus.JAMAA.id -> {
+                            xp += 20
+                            totalJamaa++
+                        }
+                        PrayerStatus.ALONE.id -> xp += 10
+                    }
+                }
+            }
+
+            val totalSunnah = sunnah.values.sumOf { it.size }
+            xp += totalSunnah * 5
+
+            val streaks = computeStreaks(data, todayKey)
+
+            var levelIdx = 0
+            for (i in LEVEL_THRESHOLDS.indices) {
+                if (xp >= LEVEL_THRESHOLDS[i].first) levelIdx = i
+            }
+            val currentMin = LEVEL_THRESHOLDS[levelIdx].first
+            val nextTarget = if (levelIdx < LEVEL_THRESHOLDS.lastIndex) {
+                LEVEL_THRESHOLDS[levelIdx + 1].first
+            } else {
+                currentMin + 1000
+            }
+
+            val badges = listOf(
+                BadgeInfo("first", "البداية المباركة", "سجّل أول صلاة", totalLogged >= 1),
+                BadgeInfo("full_day", "يوم في جماعة", "5 صلوات جماعة بيوم", fullDays >= 1),
+                BadgeInfo("streak_3", "همة 3 أيام", "سلسلة 3 أيام جماعة", streaks.best >= 3),
+                BadgeInfo("streak_7", "أسبوع ذهبي", "سلسلة 7 أيام جماعة", streaks.best >= 7),
+                BadgeInfo("sunnah_10", "محبّ السنن", "أدِّ 10 سنن ونوافل", totalSunnah >= 10),
+                BadgeInfo("fajr_7", "نور الفجر", "7 صلوات فجر جماعة", fajrJamaa >= 7),
+                BadgeInfo("jamaa_50", "رواد المسجد", "50 صلاة في جماعة", totalJamaa >= 50),
+                BadgeInfo("streak_30", "الثبات العظيم", "سلسلة 30 يوم جماعة", streaks.best >= 30)
+            )
+
+            val daySeed = DateUtils.dayNumber(todayKey) % MOTIVATIONAL_QUOTES.size
+            val quote = MOTIVATIONAL_QUOTES[daySeed]
+
+            return RewardsInfo(
+                xp = xp,
+                level = levelIdx + 1,
+                rankTitle = LEVEL_THRESHOLDS[levelIdx].second,
+                currentLevelMinXp = currentMin,
+                nextLevelXp = nextTarget,
+                totalSunnah = totalSunnah,
+                badges = badges,
+                unlockedCount = badges.count { it.unlocked },
+                dailyQuote = quote
+            )
         }
     }
 }

@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -34,7 +36,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -42,13 +45,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.salawati.app.auth.GoogleCloudConfig
+import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.Prayer
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.components.ConfirmDialogSheet
+import com.salawati.app.ui.components.SalawatiBackground
 import com.salawati.app.ui.components.ToastBanner
 import com.salawati.app.ui.icons.AppIcons
+import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
 import com.salawati.app.ui.screens.PrayersScreen
+import com.salawati.app.ui.screens.ProfileSignInSheet
 import com.salawati.app.ui.screens.SettingsScreen
 import com.salawati.app.ui.screens.StatsScreen
 import com.salawati.app.ui.theme.SalawatiColors
@@ -69,10 +77,27 @@ class MainActivity : ComponentActivity() {
             val accentColor = remember(state.settings.accent) {
                 SalawatiColors.parseHex(state.settings.accent)
             }
+            val bgTheme = remember(state.settings.backgroundTheme) {
+                BackgroundTheme.fromId(state.settings.backgroundTheme)
+            }
 
             SalawatiTheme(accentColor = accentColor) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    SalawatiApp(vm = vm, accentColor = accentColor)
+                    SalawatiBackground(theme = bgTheme, accentColor = accentColor) {
+                        if (!state.settings.onboardingDone) {
+                            OnboardingScreen(
+                                accentColor = accentColor,
+                                onContinueGuest = vm::completeOnboarding,
+                                onSignInProfile = vm::signInProfile
+                            )
+                        } else {
+                            SalawatiApp(
+                                vm = vm,
+                                accentColor = accentColor,
+                                bgTheme = bgTheme
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -94,18 +119,20 @@ private data class ConfirmDialogState(
 @Composable
 private fun SalawatiApp(
     vm: PrayerViewModel,
-    accentColor: Color
+    accentColor: Color,
+    bgTheme: BackgroundTheme
 ) {
     val state by vm.state.collectAsState()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val scope = rememberCoroutineScope()
 
     var activePrayerSheet by remember { mutableStateOf<Prayer?>(null) }
+    var showProfileSheet by remember { mutableStateOf(false) }
     var confirmDialog by remember { mutableStateOf<ConfirmDialogState?>(null) }
 
     LaunchedEffect(state.toastMessage) {
         if (state.toastMessage != null) {
-            delay(1800)
+            delay(2000)
             vm.clearToast()
         }
     }
@@ -117,15 +144,7 @@ private fun SalawatiApp(
         }
     }
 
-    val bgBrush = remember {
-        Brush.verticalGradient(listOf(SalawatiColors.BgTop, SalawatiColors.BgBottom))
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgBrush)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -149,7 +168,8 @@ private fun SalawatiApp(
                             } else {
                                 activePrayerSheet = prayer
                             }
-                        }
+                        },
+                        onToggleSunnah = vm::toggleSunnah
                     )
                     1 -> StatsScreen(
                         state = state,
@@ -161,7 +181,18 @@ private fun SalawatiApp(
                     2 -> SettingsScreen(
                         state = state,
                         accentColor = accentColor,
+                        currentBgTheme = bgTheme,
                         onSelectAccent = vm::setAccent,
+                        onSelectBackground = vm::setBackgroundTheme,
+                        onOpenProfileSheet = { showProfileSheet = true },
+                        onRequestSignOut = {
+                            confirmDialog = ConfirmDialogState(
+                                title = "تسجيل الخروج",
+                                message = "سيتم تسجيل الخروج من ملفك الشخصي فقط، وستبقى بيانات صلواتك محفوظة على الجهاز.",
+                                confirmText = "خروج",
+                                onConfirm = { vm.signOutProfile() }
+                            )
+                        },
                         onExportJson = vm::exportJson,
                         onRequestImport = { raw ->
                             confirmDialog = ConfirmDialogState(
@@ -185,7 +216,7 @@ private fun SalawatiApp(
                         onRequestWipe = {
                             confirmDialog = ConfirmDialogState(
                                 title = "مسح كل البيانات",
-                                message = "ستُمسح كل الصلوات المسجلة وعداد الفوائت، ولا يمكن التراجع.",
+                                message = "ستُمسح كل الصلوات والسنن المسجلة وعداد الفوائت، ولا يمكن التراجع.",
                                 confirmText = "مسح",
                                 onConfirm = { vm.wipeAllData() }
                             )
@@ -195,14 +226,14 @@ private fun SalawatiApp(
                 }
             }
 
-            // Bottom Navigation Bar
+            // Bottom Navigation Bar with glowing top indicator bar
             HorizontalDivider(color = SalawatiColors.CardBorderSoft)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SalawatiColors.NavBg)
+                    .background(SalawatiColors.NavBg.copy(alpha = 0.94f))
                     .navigationBarsPadding()
-                    .height(54.dp),
+                    .height(60.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NavTabItem(
@@ -242,6 +273,19 @@ private fun SalawatiApp(
             onDismiss = { activePrayerSheet = null }
         )
 
+        // Profile Sign-In / Edit Sheet
+        ProfileSignInSheet(
+            visible = showProfileSheet,
+            accentColor = accentColor,
+            initialName = state.settings.userProfile.displayName,
+            initialEmail = state.settings.userProfile.email,
+            onSubmit = { name, email ->
+                showProfileSheet = false
+                vm.signInProfile(name, email, GoogleCloudConfig.isConfigured)
+            },
+            onDismiss = { showProfileSheet = false }
+        )
+
         // Confirm Dialog Bottom Sheet
         val dlg = confirmDialog
         ConfirmDialogSheet(
@@ -262,7 +306,7 @@ private fun SalawatiApp(
             message = state.toastMessage,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 72.dp)
+                .padding(bottom = 78.dp)
                 .navigationBarsPadding()
         )
     }
@@ -278,24 +322,39 @@ private fun NavTabItem(
     onClick: () -> Unit
 ) {
     val tint = if (selected) accentColor else SalawatiColors.NavInactive
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .clickable(onClick = onClick)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            color = tint
-        )
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .width(42.dp)
+                    .height(3.dp)
+                    .shadow(10.dp, RoundedCornerShape(4.dp), ambientColor = accentColor, spotColor = accentColor)
+                    .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                    .background(accentColor)
+            )
+        }
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(23.dp)
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = tint
+            )
+        }
     }
 }

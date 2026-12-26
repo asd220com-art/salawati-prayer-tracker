@@ -8,10 +8,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -217,7 +222,8 @@ fun ToastBanner(
             modifier = Modifier
                 .padding(horizontal = 24.dp, vertical = 18.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color.Black.copy(alpha = 0.82f))
+                .background(Color.Black.copy(alpha = 0.86f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -230,3 +236,42 @@ fun ToastBanner(
         }
     }
 }
+
+@Composable
+fun GlowingCard3D(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 20.dp,
+    tintColor: Color = Color.White.copy(alpha = 0.06f),
+    glowColor: Color = Color.White.copy(alpha = 0.12f),
+    borderAlpha: Float = 0.16f,
+    elevation: Dp = 6.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val surfaceBrush = Brush.verticalGradient(
+        listOf(
+            tintColor.copy(alpha = (tintColor.alpha + 0.05f).coerceAtMost(0.95f)),
+            tintColor.copy(alpha = (tintColor.alpha - 0.01f).coerceAtLeast(0.03f))
+        )
+    )
+    val borderBrush = Brush.verticalGradient(
+        listOf(
+            glowColor.copy(alpha = (borderAlpha + 0.18f).coerceAtMost(0.75f)),
+            glowColor.copy(alpha = borderAlpha * 0.45f)
+        )
+    )
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = elevation,
+                shape = shape,
+                ambientColor = glowColor.copy(alpha = 0.35f),
+                spotColor = glowColor.copy(alpha = 0.45f)
+            )
+            .clip(shape)
+            .background(surfaceBrush)
+            .border(1.dp, borderBrush, shape),
+        content = content
+    )
+}
+
