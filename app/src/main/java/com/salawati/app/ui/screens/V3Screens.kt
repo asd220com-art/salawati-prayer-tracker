@@ -10,6 +10,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,7 +73,9 @@ import com.salawati.app.ui.components.ProgressBar3D
 import com.salawati.app.ui.components.RoundMedallion
 import com.salawati.app.ui.components.ScreenHeader3D
 import com.salawati.app.ui.components.SectionTitle3D
+import com.salawati.app.ui.components.GoldDivider
 import com.salawati.app.ui.components.ToggleRow3D
+import com.salawati.app.ui.components.ZadLogo
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
 import java.util.Calendar
@@ -165,6 +170,12 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 15.dp, vertical = 12.dp)
     ) {
+        ZadLogo(
+            modifier = Modifier.fillMaxWidth(),
+            showTagline = true
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
         // Top bar: avatar, points, more
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -174,7 +185,7 @@ fun HomeScreen(
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            listOf(Color(0xFF4FD1C5), Color(0xFF14666B), Color(0xFF0A2E4D))
+                            listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))
                         )
                     )
                     .border(2.dp, SalawatiColors.Gold, CircleShape)
@@ -243,9 +254,9 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                DrawnIcon(DrawnKind.MOSQUE, modifier = Modifier.size(86.dp))
+                DrawnIcon(DrawnKind.MOSQUE, modifier = Modifier.size(78.dp))
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            GoldDivider(modifier = Modifier.padding(vertical = 10.dp))
             GoldButton3D(
                 text = if (isMorning) "ابدأ أذكار الصباح ‹" else "ابدأ أذكار المساء ‹"
             ) {
@@ -870,8 +881,8 @@ private fun AdhkarReader(
                     item.text,
                     modifier = Modifier.weight(1f),
                     color = if (finished) SalawatiColors.TextSecondary else SalawatiColors.TextPrimary,
-                    fontSize = 18.sp,
-                    lineHeight = 30.sp,
+                    fontSize = 19.sp,
+                    lineHeight = 34.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1002,6 +1013,22 @@ fun TasbeehScreen(
                 },
             contentAlignment = Alignment.Center
         ) {
+            Canvas(modifier = Modifier.size(212.dp)) {
+                drawArc(
+                    color = Color.White.copy(alpha = 0.10f),
+                    startAngle = -90f, sweepAngle = 360f, useCenter = false,
+                    style = Stroke(width = 10f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        listOf(SalawatiColors.GoldDeep, SalawatiColors.GoldLight, SalawatiColors.GoldDeep)
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = 360f * (session.toFloat() / target).coerceIn(0f, 1f),
+                    useCenter = false,
+                    style = Stroke(width = 10f, cap = StrokeCap.Round)
+                )
+            }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 DrawnIcon(DrawnKind.BEADS, modifier = Modifier.size(52.dp))
                 Text(

@@ -508,10 +508,10 @@ private fun BottomNav3D(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0A1834), Color(0xFF050D1E))
+                    listOf(Color(0xFF0B1E47), Color(0xFF040B1E))
                 )
             )
-            .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.35f))
+            .border(1.dp, Brush.horizontalGradient(listOf(Color.Transparent, SalawatiColors.Gold.copy(alpha = 0.65f), Color.Transparent)))
             .navigationBarsPadding()
             .height(66.dp)
             .padding(horizontal = 5.dp, vertical = 6.dp),
@@ -539,6 +539,13 @@ private fun BottomNav3D(
                 verticalArrangement = Arrangement.Center
             ) {
                 DrawnIcon(kind = kind, modifier = Modifier.size(25.dp))
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 2.dp)
+                        .size(width = if (selected) 16.dp else 0.dp, height = 3.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(SalawatiColors.Gold)
+                )
                 Text(
                     itemTab.label,
                     fontSize = 11.sp,

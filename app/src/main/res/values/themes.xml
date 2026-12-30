@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Salawati" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B1A38</item>
-        <item name="android:statusBarColor">#0B1A38</item>
-        <item name="android:navigationBarColor">#081630</item>
+        <item name="android:windowBackground">#0A1B3D</item>
+        <item name="android:statusBarColor">#0A1B3D</item>
+        <item name="android:navigationBarColor">#071331</item>
     </style>
 </resources>

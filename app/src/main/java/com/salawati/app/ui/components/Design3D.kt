@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,17 +58,17 @@ fun Card3D(
     val shape = RoundedCornerShape(corner)
     var m = modifier
         .shadow(
-            elevation = 16.dp,
+            elevation = 12.dp,
             shape = shape,
-            ambientColor = glow.copy(alpha = 0.55f),
-            spotColor = glow.copy(alpha = 0.65f)
+            ambientColor = glow.copy(alpha = 0.38f),
+            spotColor = glow.copy(alpha = 0.45f)
         )
         .clip(shape)
         .background(
             Brush.linearGradient(
                 listOf(
                     SalawatiColors.NavyCardTop,
-                    Color(0xFF122650),
+                    SalawatiColors.NavyCardMid,
                     SalawatiColors.NavyCardBottom
                 )
             )
@@ -164,7 +165,7 @@ fun MedallionIcon(
             .clip(shape)
             .background(
                 Brush.radialGradient(
-                    listOf(Color(0xFF33599F), Color(0xFF122650), Color(0xFF081630))
+                    listOf(Color(0xFF33599F), SalawatiColors.NavyCardMid, Color(0xFF081630))
                 )
             )
             .border(1.1.dp, SalawatiColors.Gold.copy(alpha = 0.85f), shape),
@@ -274,7 +275,7 @@ fun ToggleRow3D(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = SalawatiColors.GlowBlue,
+                checkedTrackColor = SalawatiColors.GoldDeep,
                 uncheckedThumbColor = Color(0xFFC9D4EA),
                 uncheckedTrackColor = Color(0xFF1A2C52),
                 uncheckedBorderColor = Color(0xFF3D5A94)
@@ -346,7 +347,7 @@ fun DrawnIcon(kind: DrawnKind, modifier: Modifier = Modifier) {
             listOf(Color(0xFFFFF0B3), SalawatiColors.Gold, SalawatiColors.GoldDark)
         )
         val teal = Brush.verticalGradient(
-            listOf(Color(0xFF7EF0DF), Color(0xFF159A93), Color(0xFF0A5C66))
+            listOf(Color(0xFF9CC4FF), Color(0xFF2E63C8), Color(0xFF123A7E))
         )
         val cream = Brush.verticalGradient(
             listOf(Color(0xFFFFF8DF), Color(0xFFE8D9A8))
@@ -356,7 +357,7 @@ fun DrawnIcon(kind: DrawnKind, modifier: Modifier = Modifier) {
                 // crescent
                 drawCircle(gold, radius = w * 0.09f, center = Offset(w * 0.52f, h * 0.12f))
                 drawCircle(
-                    Color(0xFF122650), radius = w * 0.075f,
+                    SalawatiColors.NavyCardMid, radius = w * 0.075f,
                     center = Offset(w * 0.565f, h * 0.095f)
                 )
                 // dome
@@ -370,7 +371,7 @@ fun DrawnIcon(kind: DrawnKind, modifier: Modifier = Modifier) {
                 drawPath(dome, gold, style = Stroke(width = w * 0.025f))
                 // body
                 drawRoundRect(
-                    Color(0xFF123524),
+                    Color(0xFF10295E),
                     topLeft = Offset(w * 0.19f, h * 0.62f),
                     size = Size(w * 0.62f, h * 0.3f),
                     cornerRadius = CornerRadius(w * 0.04f, w * 0.04f)
@@ -394,7 +395,7 @@ fun DrawnIcon(kind: DrawnKind, modifier: Modifier = Modifier) {
                 // minarets
                 listOf(0.08f, 0.86f).forEach { x ->
                     drawRect(
-                        Color(0xFF0E3B2E),
+                        Color(0xFF0B1F4A),
                         topLeft = Offset(w * x, h * 0.4f),
                         size = Size(w * 0.07f, h * 0.52f)
                     )
@@ -597,7 +598,7 @@ fun DrawnIcon(kind: DrawnKind, modifier: Modifier = Modifier) {
                     )
                 }
                 drawCircle(gold, w * 0.3f, Offset(w / 2, h / 2))
-                drawCircle(Color(0xFF122650), w * 0.14f, Offset(w / 2, h / 2))
+                drawCircle(SalawatiColors.NavyCardMid, w * 0.14f, Offset(w / 2, h / 2))
             }
             DrawnKind.HOME -> {
                 val roof = Path().apply {
@@ -650,12 +651,26 @@ fun ProgressBar3D(progress: Float, modifier: Modifier = Modifier) {
 
 @Composable
 fun ScreenHeader3D(title: String, subtitle: String = "") {
-    Text(
-        title,
-        color = SalawatiColors.TextPrimary,
-        fontSize = 26.sp,
-        fontWeight = FontWeight.Black
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(30.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(SalawatiColors.GoldLight, SalawatiColors.GoldDeep)
+                    )
+                )
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            title,
+            color = SalawatiColors.TextPrimary,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
     if (subtitle.isNotBlank()) {
         Text(
             subtitle,
@@ -670,4 +685,73 @@ fun ScreenHeader3D(title: String, subtitle: String = "") {
 @Composable
 fun RowSpacer(width: Dp = 10.dp) {
     Spacer(modifier = Modifier.width(width))
+}
+
+/** «زاد» wordmark: gold calligraphic name with a crescent medallion. */
+@Composable
+fun ZadLogo(modifier: Modifier = Modifier, showTagline: Boolean = false) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DrawnIcon(DrawnKind.MOON, modifier = Modifier.size(30.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "زاد",
+                style = TextStyle(
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color(0xFFFFF3C4),
+                            SalawatiColors.Gold,
+                            SalawatiColors.GoldDeep
+                        )
+                    ),
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Black
+                )
+            )
+        }
+        if (showTagline) {
+            Text(
+                text = "زاد يومك بالطاعة والذكر",
+                color = SalawatiColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+/** Thin gold ornamental divider with a centre diamond. */
+@Composable
+fun GoldDivider(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, SalawatiColors.Gold.copy(alpha = 0.7f))
+                    )
+                )
+        )
+        Text(
+            text = "◆",
+            color = SalawatiColors.Gold,
+            fontSize = 9.sp,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(SalawatiColors.Gold.copy(alpha = 0.7f), Color.Transparent)
+                    )
+                )
+        )
+    }
 }

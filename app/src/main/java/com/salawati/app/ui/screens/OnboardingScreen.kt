@@ -90,8 +90,8 @@ fun OnboardingScreen(
                         .background(
                             Brush.radialGradient(
                                 listOf(
-                                    Color(0xFF1E444D),
-                                    Color(0xFF0E2228)
+                                    Color(0xFF1D3A75),
+                                    Color(0xFF081A3E)
                                 )
                             )
                         )
@@ -109,7 +109,7 @@ fun OnboardingScreen(
                 ) {
                     Icon(
                         imageVector = AppIcons.NavPrayers,
-                        contentDescription = "صلواتي",
+                        contentDescription = "زاد",
                         tint = SalawatiColors.Gold,
                         modifier = Modifier.size(56.dp)
                     )
@@ -118,7 +118,7 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(26.dp))
 
                 Text(
-                    text = "أهلاً بك في صلواتي",
+                    text = "أهلاً بك في زاد",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = SalawatiColors.Gold,
@@ -126,7 +126,7 @@ fun OnboardingScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "تتبّع صلواتك اليومية والسنن، راقب تقدّمك وإحصائياتك، وحافظ على وردك اليومي بنظام الحوافز والأوسمة.",
+                    text = "زاد يومك بالطاعة والذكر — مواقيت الصلاة والمؤذن، متابعة صلواتك، الأذكار والمسبحة، وإحصائيات تحفّزك على الاستمرار.",
                     fontSize = 14.sp,
                     color = SalawatiColors.TextMuted,
                     textAlign = TextAlign.Center,

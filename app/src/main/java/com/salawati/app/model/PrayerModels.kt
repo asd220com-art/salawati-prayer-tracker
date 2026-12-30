@@ -57,18 +57,18 @@ enum class BackgroundTheme(
 ) {
     ISLAMIC_NIGHT(
         id = "islamic_night",
-        label = "إسلامي مضيء",
+        label = "زاد الملكي",
         description = "نقش هندسي هادئ",
-        topColorHex = 0xFF0B1A38,
-        bottomColorHex = 0xFF060F22,
+        topColorHex = 0xFF0A1B3D,
+        bottomColorHex = 0xFF040B1E,
         hasIslamicPattern = true
     ),
     OCEAN_TEAL(
         id = "ocean_teal",
         label = "ليل هادئ",
         description = "التدرج الكلاسيكي",
-        topColorHex = 0xFF0E1D24,
-        bottomColorHex = 0xFF14272F
+        topColorHex = 0xFF0C2148,
+        bottomColorHex = 0xFF06122C
     ),
     MIDNIGHT_STARS(
         id = "midnight_stars",
@@ -80,10 +80,10 @@ enum class BackgroundTheme(
     ),
     EMERALD_FOREST(
         id = "emerald_forest",
-        label = "زمردي",
-        description = "أخضر داكن مريح",
-        topColorHex = 0xFF081F1A,
-        bottomColorHex = 0xFF11352C,
+        label = "كحلي مزخرف",
+        description = "نقش هندسي على كحلي عميق",
+        topColorHex = 0xFF081A3E,
+        bottomColorHex = 0xFF0E2A5E,
         hasIslamicPattern = true
     ),
     AMOLED_DARK(
@@ -229,12 +229,13 @@ data class RewardsInfo(
 }
 
 object AppAccents {
+    // Zad identity accents: royal gold shades and royal blues only.
     val hexList = listOf(
-        "#3aa596",
-        "#4a8fe0",
-        "#8b6fd6",
-        "#d9822b",
-        "#c8577a",
-        "#4cb58f"
+        "#d9a93f",
+        "#f5d67b",
+        "#b9821e",
+        "#3d7bff",
+        "#7db3ff",
+        "#24468c"
     )
 }

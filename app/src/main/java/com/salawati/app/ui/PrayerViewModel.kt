@@ -299,7 +299,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onGoogleSignedIn(displayName: String, email: String) {
-        val cleanName = displayName.trim().ifBlank { "مستخدم صلواتي" }
+        val cleanName = displayName.trim().ifBlank { "مستخدم زاد" }
         val profile = UserProfile(
             signedIn = true,
             displayName = cleanName,

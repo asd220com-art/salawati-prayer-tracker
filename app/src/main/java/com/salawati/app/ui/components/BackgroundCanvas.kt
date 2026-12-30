@@ -70,7 +70,7 @@ fun IslamicPatternOverlay(modifier: Modifier = Modifier) {
         val spacing = 110f
         val outerR = 38f
         val innerR = 24f
-        val strokeColor = Color.White.copy(alpha = 0.042f)
+        val strokeColor = Color(0xFFF5D67B).copy(alpha = 0.055f)
         val cols = (size.width / spacing).toInt() + 2
         val rows = (size.height / spacing).toInt() + 2
 

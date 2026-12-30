@@ -172,7 +172,7 @@ fun StatsV3Screen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF123524))
+                        .background(Color(0xFF10295E))
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -204,7 +204,7 @@ fun StatsV3Screen(
                 Spacer(modifier = Modifier.height(10.dp))
                 GoldButton3D(text = "مشاركة الملخص") {
                     val text = buildString {
-                        appendLine("ملخص أسبوعي في تطبيق صلواتي")
+                        appendLine("ملخص أسبوعي في تطبيق زاد")
                         appendLine("الصلوات: ${week.prayed} من 35 ($weekPercent٪)")
                         appendLine("أذكار الصباح: ${week.sabahDays} من 7 أيام")
                         appendLine("أذكار المساء: ${week.masaaDays} من 7 أيام")
@@ -557,7 +557,7 @@ fun MoreScreen(
                     .clip(RoundedCornerShape(18.dp))
                     .background(
                         Brush.radialGradient(
-                            listOf(Color(0xFF4FD1C5), Color(0xFF14666B), Color(0xFF0A2E4D))
+                            listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))
                         )
                     )
                     .border(2.dp, SalawatiColors.Gold, RoundedCornerShape(18.dp)),

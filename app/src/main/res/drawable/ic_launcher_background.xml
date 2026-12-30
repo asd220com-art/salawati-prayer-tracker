@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Salawati adaptive icon - background layer.
-  Deep green night gradient with a soft teal glow behind the mosque
-  and a faint halo ring for depth. Gradients are inlined with
-  aapt:attr (supported in adaptive icon drawables, API 26+).
+  Zad (زاد) adaptive icon - background layer.
+  Deep royal-navy diagonal gradient with a soft sapphire/gold glow
+  behind the emblem, a faint eight-point Islamic star lattice and a
+  halo ring for depth. Gradients inlined with aapt:attr (API 26+).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
@@ -12,74 +12,68 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Base diagonal gradient: #132D33 (top-left) to #0A1B20 (bottom-right) -->
+    <!-- Base diagonal gradient: royal navy #1A2F6B to near-black navy #050D26 -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="0"
-                android:startY="0"
-                android:endX="108"
-                android:endY="108">
-                <item android:offset="0" android:color="#16333B" />
-                <item android:offset="0.45" android:color="#10262E" />
-                <item android:offset="1" android:color="#08161B" />
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108">
+                <item android:offset="0" android:color="#1A2F6B" />
+                <item android:offset="0.45" android:color="#101F4D" />
+                <item android:offset="1" android:color="#050D26" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Soft teal glow centred behind the dome -->
-    <path android:pathData="M54,6 a48,48 0 1,0 0.01,0 Z">
+    <!-- Sapphire glow centred behind the emblem -->
+    <path android:pathData="M4.00,50.00 a50.00,50.00 0 1,0 100.00,0 a50.00,50.00 0 1,0 -100.00,0 Z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="54"
-                android:centerY="50"
-                android:gradientRadius="48">
-                <item android:offset="0" android:color="#553AA596" />
-                <item android:offset="0.55" android:color="#223AA596" />
-                <item android:offset="1" android:color="#003AA596" />
+            <gradient android:type="radial" android:centerX="54" android:centerY="50" android:gradientRadius="50">
+                <item android:offset="0" android:color="#4D2E4A9E" />
+                <item android:offset="0.55" android:color="#242E4A9E" />
+                <item android:offset="1" android:color="#002E4A9E" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Faint halo ring around the composition -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#2E3AA596"
-        android:strokeWidth="0.8"
-        android:pathData="M54,20 a34,34 0 1,0 0.01,0 Z" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#183AA596"
-        android:strokeWidth="0.6"
-        android:pathData="M54,15 a39,39 0 1,0 0.01,0 Z" />
-
-    <!-- Bottom vignette for grounding / depth -->
-    <path android:pathData="M0,84h108v24h-108z">
+    <!-- Warm gold breath behind the word -->
+    <path android:pathData="M20.00,53.00 a34.00,34.00 0 1,0 68.00,0 a34.00,34.00 0 1,0 -68.00,0 Z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="54"
-                android:startY="84"
-                android:endX="54"
-                android:endY="108">
+            <gradient android:type="radial" android:centerX="54" android:centerY="53" android:gradientRadius="34">
+                <item android:offset="0" android:color="#26D9A94F" />
+                <item android:offset="0.6" android:color="#12D9A94F" />
+                <item android:offset="1" android:color="#00D9A94F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Faint eight-point star lattice (two rotated squares + octagon) -->
+    <path android:fillColor="#00000000" android:strokeColor="#14C9A961" android:strokeWidth="0.7"
+        android:pathData="M100.00,54.00 L54.00,100.00 L8.00,54.00 L54.00,8.00 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#14C9A961" android:strokeWidth="0.7"
+        android:pathData="M86.53,86.53 L21.47,86.53 L21.47,21.47 L86.53,21.47 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#1AC9A961" android:strokeWidth="0.7"
+        android:pathData="M97.42,71.99 L71.99,97.42 L36.01,97.42 L10.58,71.99 L10.58,36.01 L36.01,10.58 L71.99,10.58 L97.42,36.01 Z" />
+
+    <!-- Halo rings -->
+    <path android:fillColor="#00000000" android:strokeColor="#2EC9A961" android:strokeWidth="0.8"
+        android:pathData="M19.50,54.00 a34.50,34.50 0 1,0 69.00,0 a34.50,34.50 0 1,0 -69.00,0 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#17C9A961" android:strokeWidth="0.6"
+        android:pathData="M15.50,54.00 a38.50,38.50 0 1,0 77.00,0 a38.50,38.50 0 1,0 -77.00,0 Z" />
+
+    <!-- Bottom vignette -->
+    <path android:pathData="M0,82h108v26h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="82" android:endX="54" android:endY="108">
                 <item android:offset="0" android:color="#00000000" />
-                <item android:offset="1" android:color="#66000000" />
+                <item android:offset="1" android:color="#73000000" />
             </gradient>
         </aapt:attr>
     </path>
 
     <!-- Top sheen -->
-    <path android:pathData="M0,0h108v34h-108z">
+    <path android:pathData="M0,0h108v32h-108z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="54"
-                android:startY="0"
-                android:endX="54"
-                android:endY="34">
-                <item android:offset="0" android:color="#26FFFFFF" />
+            <gradient android:type="linear" android:startX="54" android:startY="0" android:endX="54" android:endY="32">
+                <item android:offset="0" android:color="#21FFFFFF" />
                 <item android:offset="1" android:color="#00FFFFFF" />
             </gradient>
         </aapt:attr>

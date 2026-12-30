@@ -284,7 +284,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         context,
                         id = 3300,
                         channel = ReminderScheduler.CHANNEL_REMINDERS,
-                        title = "ملخص أسبوعك في صلواتي",
+                        title = "ملخص أسبوعك في زاد",
                         text = weeklySummaryText(context),
                         alarmSound = false
                     )

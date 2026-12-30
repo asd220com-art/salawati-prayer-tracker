@@ -55,7 +55,10 @@ import com.salawati.app.ui.components.GlowingCard3D
 import com.salawati.app.ui.components.IslamicPatternOverlay
 import com.salawati.app.ui.components.PageTitle
 import com.salawati.app.ui.components.SectionHeading
+import com.salawati.app.ui.components.Card3D
+import com.salawati.app.ui.components.GoldDivider
 import com.salawati.app.ui.components.StarfieldOverlay
+import com.salawati.app.ui.components.ZadLogo
 import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.update.AppUpdate
@@ -413,7 +416,7 @@ fun SettingsScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             SettingsActionButton(
                                 text = "استرجاع النسخة",
-                                background = Color(0xFF2C5A63),
+                                background = Color(0xFF24468C),
                                 textColor = Color.White,
                                 enabled = prof.signedIn && !state.driveBusy,
                                 onClick = { confirmRestore = true }
@@ -523,15 +526,23 @@ fun SettingsScreen(
                 )
             }
 
-            Text(
-                text = "صلواتي  •  الإصدار $currentVersion",
-                fontSize = 12.sp,
-                color = SalawatiColors.TextDim,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 20.dp, bottom = 18.dp)
-            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Card3D(modifier = Modifier.fillMaxWidth()) {
+                ZadLogo(
+                    modifier = Modifier.fillMaxWidth(),
+                    showTagline = true
+                )
+                GoldDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Text(
+                    text = "الإصدار $currentVersion",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(modifier = Modifier.height(18.dp))
         }
     }
 
@@ -625,7 +636,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "عشان التطبيق يقدر يثبّت التحديث بنفسه، لازم تسمح له مرة واحدة بالتثبيت من هذا المصدر. " +
-                        "هنفتح لك الإعدادات دلوقتي، فعّل خيار «السماح من هذا المصدر» لصلواتي، " +
+                        "هنفتح لك الإعدادات دلوقتي، فعّل خيار «السماح من هذا المصدر» لزاد، " +
                         "وبعدين ارجع واضغط «تثبيت التحديث الآن»."
                 )
             },
