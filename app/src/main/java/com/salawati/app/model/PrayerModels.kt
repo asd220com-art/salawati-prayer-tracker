@@ -140,7 +140,10 @@ data class AppSettings(
     val locationLat: Double = 29.6000,
     val locationLon: Double = 32.3167,
     val locationName: String = "مصر — العين السخنة",
-    val favoriteAdhkar: Set<String> = emptySet()
+    val favoriteAdhkar: Set<String> = emptySet(),
+    // v4.1: profile name + chosen avatar (additive; old backups still parse)
+    val profileName: String = "",
+    val avatarId: String = "letter"
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 }

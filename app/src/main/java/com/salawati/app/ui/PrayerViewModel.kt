@@ -234,6 +234,18 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         persist()
     }
 
+    fun setProfileName(name: String) {
+        val clean = name.trim().take(30)
+        _state.update { it.copy(settings = it.settings.copy(profileName = clean)) }
+        persist()
+        showToast(if (clean.isBlank()) "تم حفظ الاسم" else "أهلاً بك يا ${clean.substringBefore(" ")}")
+    }
+
+    fun setAvatar(avatarId: String) {
+        _state.update { it.copy(settings = it.settings.copy(avatarId = avatarId)) }
+        persist()
+    }
+
     fun setAdhanEnabled(prayer: Prayer, enabled: Boolean) {
         _state.update { st ->
             val map = st.settings.adhanEnabled.toMutableMap()

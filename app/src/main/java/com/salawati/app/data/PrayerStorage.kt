@@ -88,6 +88,8 @@ class PrayerStorage(context: Context) {
             val favArr = JSONArray()
             p.settings.favoriteAdhkar.forEach { favArr.put(it) }
             st.put("favoriteAdhkar", favArr)
+            st.put("profileName", p.settings.profileName)
+            st.put("avatarId", p.settings.avatarId)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -155,7 +157,9 @@ class PrayerStorage(context: Context) {
                         locationLon = stObj.optDouble("locationLon", 32.3167),
                         locationName = stObj.optString("locationName", "مصر — العين السخنة")
                             .ifBlank { "مصر — العين السخنة" },
-                        favoriteAdhkar = jsonToStringList(stObj.optJSONArray("favoriteAdhkar")).toSet()
+                        favoriteAdhkar = jsonToStringList(stObj.optJSONArray("favoriteAdhkar")).toSet(),
+                        profileName = stObj.optString("profileName", ""),
+                        avatarId = stObj.optString("avatarId", "letter").ifBlank { "letter" }
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))
                     AppPayload(

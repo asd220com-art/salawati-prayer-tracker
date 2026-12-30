@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +72,7 @@ import com.salawati.app.ui.screens.MoreScreen
 import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
 import com.salawati.app.ui.screens.PrayerTabScreen
+import com.salawati.app.ui.screens.ProfileScreen
 import com.salawati.app.ui.screens.PrayersScreen
 import com.salawati.app.ui.screens.QiblaScreen
 import com.salawati.app.ui.screens.SettingsScreen
@@ -136,11 +139,19 @@ private data class ConfirmDialogState(
 )
 
 private enum class SubPage(val title: String) {
+    PROFILE("بروفايلي"),
     MORE("المزيد"),
     SETTINGS("الإعدادات"),
     TRACKER("سجل الأيام"),
     STATS_DETAIL("إحصائيات مفصلة"),
     QIBLA("اتجاه القبلة")
+}
+
+/** One entry in the real back stack: a bottom-nav tab, a sub page, or an adhkar reader. */
+private sealed interface Dest {
+    data class Tab(val tab: AppTab) : Dest
+    data class Sub(val page: SubPage) : Dest
+    data class Reader(val categoryId: String) : Dest
 }
 
 @Composable
@@ -152,9 +163,25 @@ private fun SalawatiApp(
     val state by vm.state.collectAsState()
     val context = LocalContext.current
 
-    var tab by remember { mutableStateOf(AppTab.HOME) }
-    var subPage by remember { mutableStateOf<SubPage?>(null) }
-    var adhkarInitial by remember { mutableStateOf<String?>(null) }
+    // Real back stack: back always returns to the previous page, and the app
+    // only exits from the home tab at the bottom of the stack.
+    val backStack = remember { mutableStateListOf<Dest>(Dest.Tab(AppTab.HOME)) }
+    val current: Dest = backStack.last()
+    fun push(dest: Dest) {
+        if (backStack.last() == dest) return
+        if (dest is Dest.Tab) {
+            val existing = backStack.indexOf(dest)
+            if (existing >= 0) {
+                while (backStack.size > existing + 1) backStack.removeAt(backStack.lastIndex)
+                return
+            }
+        }
+        backStack.add(dest)
+    }
+    fun goBack() {
+        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
+    BackHandler(enabled = backStack.size > 1) { goBack() }
     var activePrayerSheet by remember { mutableStateOf<Prayer?>(null) }
     var confirmDialog by remember { mutableStateOf<ConfirmDialogState?>(null) }
 
@@ -210,99 +237,114 @@ private fun SalawatiApp(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when (subPage) {
-                    SubPage.MORE -> SubPageScaffold(title = SubPage.MORE.title, onBack = { subPage = null }) {
-                        MoreScreen(
-                            state = state,
-                            onOpenSettings = { subPage = SubPage.SETTINGS },
-                            onOpenStats = {
-                                subPage = null
-                                tab = AppTab.STATS
-                            },
-                            onOpenQibla = { subPage = SubPage.QIBLA },
-                            onSetAdhan = vm::setAdhanEnabled,
-                            onSetSalawat = vm::setSalawatReminder,
-                            onSetAdhkarReminder = vm::setAdhkarReminder,
-                            onSetWeeklySummary = vm::setWeeklySummary,
-                            onBackupToDrive = vm::backupToDrive,
-                            onRestoreFromDrive = {
-                                confirmDialog = ConfirmDialogState(
-                                    title = "استرجاع النسخة من جوجل",
-                                    message = "سيتم استبدال بيانات هذا الجهاز بالنسخة المحفوظة على حساب جوجل. متأكد؟",
-                                    confirmText = "استرجاع",
-                                    onConfirm = { vm.restoreFromDrive() }
-                                )
-                            }
-                        )
-                    }
-                    SubPage.SETTINGS -> SubPageScaffold(title = SubPage.SETTINGS.title, onBack = { subPage = SubPage.MORE }) {
-                        SettingsScreen(
-                            state = state,
-                            accentColor = accentColor,
-                            currentBgTheme = bgTheme,
-                            onSelectAccent = vm::setAccent,
-                            onSelectBackground = vm::setBackgroundTheme,
-                            onGoogleSignedIn = vm::onGoogleSignedIn,
-                            onRequestSignOut = {
-                                confirmDialog = ConfirmDialogState(
-                                    title = "تسجيل الخروج",
-                                    message = "سيتم تسجيل الخروج من حساب جوجل على هذا الجهاز، وستبقى بيانات صلواتك محفوظة على الجهاز وعلى حسابك.",
-                                    confirmText = "خروج",
-                                    onConfirm = {
-                                        GoogleAuthManager.signOut(context) { vm.signOutProfile() }
-                                    }
-                                )
-                            },
-                            onBackupToDrive = vm::backupToDrive,
-                            onRestoreFromDrive = vm::restoreFromDrive,
-                            onRequestWipe = {
-                                confirmDialog = ConfirmDialogState(
-                                    title = "مسح كل البيانات",
-                                    message = "ستُمسح كل الصلوات والأذكار والتسبيح وعداد الفوائت من هذا الجهاز، ولا يمكن التراجع.",
-                                    confirmText = "مسح",
-                                    onConfirm = { vm.wipeAllData() }
-                                )
-                            },
-                            onShowToast = vm::showToast
-                        )
-                    }
-                    SubPage.TRACKER -> SubPageScaffold(title = SubPage.TRACKER.title, onBack = { subPage = null }) {
-                        PrayersScreen(
-                            state = state,
-                            accentColor = accentColor,
-                            onSelectDate = vm::selectDate,
-                            onGoToToday = vm::goToToday,
-                            onPrayerTap = { prayer ->
-                                if (vm.isFutureSelected()) {
-                                    vm.showToast("هذا اليوم لم يأتِ بعد")
-                                } else {
-                                    activePrayerSheet = prayer
+                when (val dest = current) {
+                    is Dest.Reader -> AdhkarScreen(
+                        state = state,
+                        initialCategoryId = dest.categoryId,
+                        onCompleteCategory = vm::completeAdhkar,
+                        onToggleFavorite = vm::toggleFavoriteAdhkar,
+                        onIncrementDhikr = { vm.incrementDhikr(it) },
+                        onSetReminder = vm::setAdhkarReminder,
+                        onBackFromReader = { goBack() }
+                    )
+                    is Dest.Sub -> when (dest.page) {
+                        SubPage.PROFILE -> SubPageScaffold(title = SubPage.PROFILE.title, onBack = { goBack() }) {
+                            ProfileScreen(
+                                state = state,
+                                onSaveName = vm::setProfileName,
+                                onSelectAvatar = vm::setAvatar,
+                                onOpenMore = { push(Dest.Sub(SubPage.MORE)) },
+                                onOpenSettings = { push(Dest.Sub(SubPage.SETTINGS)) }
+                            )
+                        }
+                        SubPage.MORE -> SubPageScaffold(title = SubPage.MORE.title, onBack = { goBack() }) {
+                            MoreScreen(
+                                state = state,
+                                onOpenSettings = { push(Dest.Sub(SubPage.SETTINGS)) },
+                                onOpenStats = { push(Dest.Tab(AppTab.STATS)) },
+                                onOpenQibla = { push(Dest.Sub(SubPage.QIBLA)) },
+                                onSetAdhan = vm::setAdhanEnabled,
+                                onSetSalawat = vm::setSalawatReminder,
+                                onSetAdhkarReminder = vm::setAdhkarReminder,
+                                onSetWeeklySummary = vm::setWeeklySummary,
+                                onBackupToDrive = vm::backupToDrive,
+                                onRestoreFromDrive = {
+                                    confirmDialog = ConfirmDialogState(
+                                        title = "استرجاع النسخة من جوجل",
+                                        message = "سيتم استبدال بيانات هذا الجهاز بالنسخة المحفوظة على حساب جوجل. متأكد؟",
+                                        confirmText = "استرجاع",
+                                        onConfirm = { vm.restoreFromDrive() }
+                                    )
                                 }
-                            },
-                            onToggleSunnah = vm::toggleSunnah
-                        )
+                            )
+                        }
+                        SubPage.SETTINGS -> SubPageScaffold(title = SubPage.SETTINGS.title, onBack = { goBack() }) {
+                            SettingsScreen(
+                                state = state,
+                                accentColor = accentColor,
+                                currentBgTheme = bgTheme,
+                                onSelectAccent = vm::setAccent,
+                                onSelectBackground = vm::setBackgroundTheme,
+                                onGoogleSignedIn = vm::onGoogleSignedIn,
+                                onRequestSignOut = {
+                                    confirmDialog = ConfirmDialogState(
+                                        title = "تسجيل الخروج",
+                                        message = "سيتم تسجيل الخروج من حساب جوجل على هذا الجهاز، وستبقى بيانات صلواتك محفوظة على الجهاز وعلى حسابك.",
+                                        confirmText = "خروج",
+                                        onConfirm = {
+                                            GoogleAuthManager.signOut(context) { vm.signOutProfile() }
+                                        }
+                                    )
+                                },
+                                onBackupToDrive = vm::backupToDrive,
+                                onRestoreFromDrive = vm::restoreFromDrive,
+                                onRequestWipe = {
+                                    confirmDialog = ConfirmDialogState(
+                                        title = "مسح كل البيانات",
+                                        message = "ستُمسح كل الصلوات والأذكار والتسبيح وعداد الفوائت من هذا الجهاز، ولا يمكن التراجع.",
+                                        confirmText = "مسح",
+                                        onConfirm = { vm.wipeAllData() }
+                                    )
+                                },
+                                onShowToast = vm::showToast
+                            )
+                        }
+                        SubPage.TRACKER -> SubPageScaffold(title = SubPage.TRACKER.title, onBack = { goBack() }) {
+                            PrayersScreen(
+                                state = state,
+                                accentColor = accentColor,
+                                onSelectDate = vm::selectDate,
+                                onGoToToday = vm::goToToday,
+                                onPrayerTap = { prayer ->
+                                    if (vm.isFutureSelected()) {
+                                        vm.showToast("هذا اليوم لم يأتِ بعد")
+                                    } else {
+                                        activePrayerSheet = prayer
+                                    }
+                                },
+                                onToggleSunnah = vm::toggleSunnah
+                            )
+                        }
+                        SubPage.STATS_DETAIL -> SubPageScaffold(title = SubPage.STATS_DETAIL.title, onBack = { goBack() }) {
+                            StatsScreen(
+                                state = state,
+                                accentColor = accentColor,
+                                onSelectPeriod = vm::setPeriod,
+                                onQadaTap = vm::qadaTap,
+                                onQadaUndo = vm::qadaUndo
+                            )
+                        }
+                        SubPage.QIBLA -> SubPageScaffold(title = SubPage.QIBLA.title, onBack = { goBack() }) {
+                            QiblaScreen(state = state)
+                        }
                     }
-                    SubPage.STATS_DETAIL -> SubPageScaffold(title = SubPage.STATS_DETAIL.title, onBack = { subPage = null }) {
-                        StatsScreen(
-                            state = state,
-                            accentColor = accentColor,
-                            onSelectPeriod = vm::setPeriod,
-                            onQadaTap = vm::qadaTap,
-                            onQadaUndo = vm::qadaUndo
-                        )
-                    }
-                    SubPage.QIBLA -> SubPageScaffold(title = SubPage.QIBLA.title, onBack = { subPage = SubPage.MORE }) {
-                        QiblaScreen(state = state)
-                    }
-                    null -> when (tab) {
+                    is Dest.Tab -> when (dest.tab) {
                         AppTab.HOME -> HomeScreen(
                             state = state,
-                            onNavigate = { tab = it },
-                            onOpenAdhkar = { categoryId ->
-                                adhkarInitial = categoryId
-                                tab = AppTab.ADHKAR
-                            },
-                            onOpenMore = { subPage = SubPage.MORE },
+                            onNavigate = { push(Dest.Tab(it)) },
+                            onOpenAdhkar = { categoryId -> push(Dest.Reader(categoryId)) },
+                            onOpenProfile = { push(Dest.Sub(SubPage.PROFILE)) },
+                            onOpenSettings = { push(Dest.Sub(SubPage.SETTINGS)) },
                             onTogglePrayer = vm::togglePrayerDoneToday,
                             onSetSalawat = vm::setSalawatReminder
                         )
@@ -318,12 +360,12 @@ private fun SalawatiApp(
                                 vm.toggleSunnah(sunnah)
                             },
                             onSetLocation = vm::setLocation,
-                            onOpenTracker = { subPage = SubPage.TRACKER },
+                            onOpenTracker = { push(Dest.Sub(SubPage.TRACKER)) },
                             onShowToast = vm::showToast
                         )
                         AppTab.ADHKAR -> AdhkarScreen(
                             state = state,
-                            initialCategoryId = adhkarInitial,
+                            initialCategoryId = null,
                             onCompleteCategory = vm::completeAdhkar,
                             onToggleFavorite = vm::toggleFavoriteAdhkar,
                             onIncrementDhikr = { vm.incrementDhikr(it) },
@@ -337,7 +379,7 @@ private fun SalawatiApp(
                             state = state,
                             onEditDay = { dateKey ->
                                 vm.selectDate(dateKey)
-                                subPage = SubPage.TRACKER
+                                push(Dest.Sub(SubPage.TRACKER))
                             },
                             onQadaTap = vm::qadaTap,
                             onQadaUndo = vm::qadaUndo,
@@ -348,13 +390,9 @@ private fun SalawatiApp(
             }
 
             BottomNav3D(
-                tab = tab,
-                subPageOpen = subPage != null,
-                onSelect = {
-                    tab = it
-                    subPage = null
-                    if (it != AppTab.ADHKAR) adhkarInitial = null
-                }
+                tab = (backStack.lastOrNull { it is Dest.Tab } as? Dest.Tab)?.tab ?: AppTab.HOME,
+                subPageOpen = current !is Dest.Tab,
+                onSelect = { push(Dest.Tab(it)) }
             )
         }
 
@@ -513,8 +551,8 @@ private fun BottomNav3D(
             )
             .border(1.dp, Brush.horizontalGradient(listOf(Color.Transparent, SalawatiColors.Gold.copy(alpha = 0.65f), Color.Transparent)), RoundedCornerShape(0.dp))
             .navigationBarsPadding()
-            .height(66.dp)
-            .padding(horizontal = 5.dp, vertical = 6.dp),
+            .height(80.dp)
+            .padding(horizontal = 5.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEach { (itemTab, kind) ->
@@ -534,11 +572,11 @@ private fun BottomNav3D(
                         )
                     )
                     .clickable { onSelect(itemTab) }
-                    .padding(vertical = 5.dp),
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                DrawnIcon(kind = kind, modifier = Modifier.size(25.dp))
+                DrawnIcon(kind = kind, modifier = Modifier.size(24.dp))
                 Box(
                     modifier = Modifier
                         .padding(vertical = 2.dp)
@@ -549,6 +587,8 @@ private fun BottomNav3D(
                 Text(
                     itemTab.label,
                     fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (selected) SalawatiColors.Gold else SalawatiColors.NavInactive
                 )
