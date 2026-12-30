@@ -8,7 +8,7 @@ enum class Prayer(val id: String, val arabicName: String) {
     ISHA("isha", "العشاء");
 
     companion object {
-        fun fromId(id: String): Prayer? = entries.firstOrNull { it.id == id }
+        fun fromId(id: String?): Prayer? = entries.firstOrNull { it.id == id }
     }
 }
 

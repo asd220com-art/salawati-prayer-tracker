@@ -11,8 +11,8 @@ import com.salawati.app.MainActivity
  * background launch; in that case the dialog still shows on next manual open.
  */
 class PackageReplacedReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             try {
                 val launch = Intent(context, MainActivity::class.java).apply {
                     addFlags(
