@@ -1,17 +1,20 @@
 package com.salawati.app.auth
 
 /**
- * Configuration point for future real Google Sign-In + Google Drive AppData sync.
+ * Google Sign-In + Drive backup configuration notes.
  *
- * To enable live Google Drive cloud backup & automatic restore on fresh install:
- * 1. Create a project in Google Cloud Console and enable the "Google Drive API".
- * 2. Configure an OAuth Consent Screen and add scope: https://www.googleapis.com/auth/drive.appdata
- * 3. Create an Android OAuth Client ID using package name "com.salawati.app" and your signing SHA-1.
- * 4. Create a Web OAuth Client ID and paste it into [GOOGLE_WEB_CLIENT_ID] below.
+ * No client ID or secret is embedded in the app. For sign-in to work, the
+ * app owner must, in Google Cloud Console:
+ * 1. Create a project and enable the Google Drive API.
+ * 2. Configure the OAuth consent screen (External), add the drive.appdata
+ *    scope, add test users while testing, and publish before public launch.
+ * 3. Create an Android OAuth client with package name "com.salawati.app"
+ *    and the signing certificate SHA-1 fingerprint.
+ *
+ * End users never do any of this; they only sign in with their Google
+ * account inside the app.
  */
 object GoogleCloudConfig {
-    const val GOOGLE_WEB_CLIENT_ID: String = ""
-
-    val isConfigured: Boolean
-        get() = GOOGLE_WEB_CLIENT_ID.isNotBlank()
+    const val DRIVE_SCOPE: String = GoogleAuthManager.DRIVE_APPDATA_SCOPE
+    const val BACKUP_FILE_NAME: String = "salawati-backup.json"
 }

@@ -2,6 +2,8 @@ package com.salawati.app.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.salawati.app.auth.DriveBackupManager
 import com.salawati.app.data.PrayerStorage
 import com.salawati.app.model.AppPayload
 import com.salawati.app.model.AppSettings
@@ -22,13 +24,18 @@ import com.salawati.app.util.DateUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class UiState(
     val todayKey: String = DateUtils.todayKey(),
     val selectedDateKey: String = DateUtils.todayKey(),
     val data: Map<String, Map<String, String>> = emptyMap(),
     val sunnah: Map<String, Set<String>> = emptyMap(),
+    val dhikrCounts: Map<String, Map<String, Int>> = emptyMap(),
+    val adhkarDone: Map<String, Set<String>> = emptyMap(),
     val settings: AppSettings = AppSettings(),
     val backups: List<BackupEntry> = emptyList(),
     val statsPeriod: StatsPeriod = StatsPeriod.ALL,
@@ -36,7 +43,9 @@ data class UiState(
     val toastMessage: String? = null,
     val lastUpdatedPrayerId: String? = null,
     val updateNonce: Int = 0,
-    val corruptWarning: Boolean = false
+    val corruptWarning: Boolean = false,
+    val driveBusy: Boolean = false,
+    val pendingRestoreOffer: Boolean = false
 )
 
 class PrayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -54,6 +63,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             selectedDateKey = today,
             data = p.data,
             sunnah = p.sunnah,
+            dhikrCounts = p.dhikrCounts,
+            adhkarDone = p.adhkarDone,
             settings = p.settings,
             backups = p.backups,
             saveVerified = if (p.settings.lastSave.isNotBlank()) true else null,
@@ -161,6 +172,112 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setPrayerStatusForDate(dateKey: String, prayer: Prayer, status: PrayerStatus) {
+        if (dateKey > _state.value.todayKey) {
+            showToast("هذا اليوم لم يأتِ بعد")
+            return
+        }
+        _state.update { st ->
+            val newData = st.data.toMutableMap()
+            val dayMap = (newData[dateKey] ?: emptyMap()).toMutableMap()
+            if (status == PrayerStatus.NONE) dayMap.remove(prayer.id)
+            else dayMap[prayer.id] = status.id
+            if (dayMap.isEmpty()) newData.remove(dateKey) else newData[dateKey] = dayMap
+            st.copy(data = newData, lastUpdatedPrayerId = prayer.id, updateNonce = st.updateNonce + 1)
+        }
+        persist()
+    }
+
+    fun togglePrayerDoneToday(prayer: Prayer) {
+        val today = _state.value.todayKey
+        val cur = PrayerStatus.fromId(_state.value.data[today]?.get(prayer.id))
+        val next = if (cur == PrayerStatus.JAMAA || cur == PrayerStatus.ALONE) {
+            PrayerStatus.NONE
+        } else PrayerStatus.ALONE
+        setPrayerStatusForDate(today, prayer, next)
+        if (next == PrayerStatus.ALONE) showToast("تقبّل الله صلاة ${prayer.arabicName}")
+    }
+
+    fun incrementDhikr(formulaId: String, by: Int = 1) {
+        if (by <= 0) return
+        val today = _state.value.todayKey
+        _state.update { st ->
+            val all = st.dhikrCounts.toMutableMap()
+            val day = (all[today] ?: emptyMap()).toMutableMap()
+            day[formulaId] = (day[formulaId] ?: 0) + by
+            all[today] = day
+            st.copy(dhikrCounts = all)
+        }
+        persist()
+    }
+
+    fun completeAdhkar(categoryId: String) {
+        val today = _state.value.todayKey
+        if (_state.value.adhkarDone[today]?.contains(categoryId) == true) return
+        _state.update { st ->
+            val all = st.adhkarDone.toMutableMap()
+            val day = (all[today] ?: emptySet()).toMutableSet()
+            day.add(categoryId)
+            all[today] = day
+            st.copy(adhkarDone = all)
+        }
+        persist()
+        showToast("بارك الله فيك، أتممت الأذكار")
+    }
+
+    fun toggleFavoriteAdhkar(itemId: String) {
+        _state.update { st ->
+            val favs = st.settings.favoriteAdhkar.toMutableSet()
+            if (favs.contains(itemId)) favs.remove(itemId) else favs.add(itemId)
+            st.copy(settings = st.settings.copy(favoriteAdhkar = favs))
+        }
+        persist()
+    }
+
+    fun setAdhanEnabled(prayer: Prayer, enabled: Boolean) {
+        _state.update { st ->
+            val map = st.settings.adhanEnabled.toMutableMap()
+            map[prayer.id] = enabled
+            st.copy(settings = st.settings.copy(adhanEnabled = map))
+        }
+        persist()
+    }
+
+    fun setSalawatReminder(enabled: Boolean, intervalMin: Int? = null) {
+        _state.update { st ->
+            st.copy(
+                settings = st.settings.copy(
+                    salawatEnabled = enabled,
+                    salawatIntervalMin = intervalMin ?: st.settings.salawatIntervalMin
+                )
+            )
+        }
+        persist()
+    }
+
+    fun setAdhkarReminder(enabled: Boolean) {
+        _state.update { it.copy(settings = it.settings.copy(adhkarReminderEnabled = enabled)) }
+        persist()
+    }
+
+    fun setWeeklySummary(enabled: Boolean) {
+        _state.update { it.copy(settings = it.settings.copy(weeklySummaryEnabled = enabled)) }
+        persist()
+    }
+
+    fun setLocation(lat: Double, lon: Double, name: String) {
+        _state.update {
+            it.copy(
+                settings = it.settings.copy(
+                    locationLat = lat,
+                    locationLon = lon,
+                    locationName = name
+                )
+            )
+        }
+        persist()
+    }
+
     fun setPeriod(period: StatsPeriod) {
         _state.update { it.copy(statsPeriod = period) }
     }
@@ -181,15 +298,14 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         persist()
     }
 
-    fun signInProfile(displayName: String, email: String, isGoogleConnected: Boolean = false) {
+    fun onGoogleSignedIn(displayName: String, email: String) {
         val cleanName = displayName.trim().ifBlank { "مستخدم صلواتي" }
-        val cleanEmail = email.trim()
         val profile = UserProfile(
             signedIn = true,
             displayName = cleanName,
-            email = cleanEmail,
-            isGoogleConnected = isGoogleConnected,
-            lastSyncTime = if (isGoogleConnected) DateUtils.nowTimestamp() else ""
+            email = email.trim(),
+            isGoogleConnected = true,
+            lastSyncTime = _state.value.settings.userProfile.lastSyncTime
         )
         _state.update {
             it.copy(
@@ -201,6 +317,104 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         persist()
         showToast("أهلاً بك يا $cleanName")
+        checkDriveBackupAfterSignIn()
+    }
+
+    private fun checkDriveBackupAfterSignIn() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                try {
+                    DriveBackupManager.findBackup(app) != null
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            if (found) {
+                _state.update { it.copy(pendingRestoreOffer = true) }
+            }
+        }
+    }
+
+    fun dismissRestoreOffer() {
+        _state.update { it.copy(pendingRestoreOffer = false) }
+    }
+
+    fun backupToDrive() {
+        if (_state.value.driveBusy) return
+        val app = getApplication<Application>()
+        val json = exportJson()
+        _state.update { it.copy(driveBusy = true) }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    DriveBackupManager.uploadBackup(app, json)
+                }
+                val ts = DateUtils.nowTimestamp()
+                _state.update { st ->
+                    st.copy(
+                        driveBusy = false,
+                        settings = st.settings.copy(
+                            userProfile = st.settings.userProfile.copy(
+                                isGoogleConnected = true,
+                                lastSyncTime = ts
+                            )
+                        )
+                    )
+                }
+                persist()
+                showToast("تم حفظ النسخة الاحتياطية على حساب جوجل")
+            } catch (e: Throwable) {
+                _state.update { it.copy(driveBusy = false) }
+                showToast(e.message ?: "تعذّر حفظ النسخة على حساب جوجل")
+            }
+        }
+    }
+
+    fun restoreFromDrive() {
+        if (_state.value.driveBusy) return
+        val app = getApplication<Application>()
+        _state.update { it.copy(driveBusy = true, pendingRestoreOffer = false) }
+        viewModelScope.launch {
+            try {
+                val json = withContext(Dispatchers.IO) {
+                    DriveBackupManager.downloadBackup(app)
+                }
+                if (json.isNullOrBlank()) {
+                    _state.update { it.copy(driveBusy = false) }
+                    showToast("لا توجد نسخة احتياطية على حساب جوجل بعد")
+                    return@launch
+                }
+                val parsed = PrayerStorage.parsePayload(json)
+                if (parsed == null) {
+                    _state.update { it.copy(driveBusy = false) }
+                    showToast("النسخة الموجودة على حساب جوجل غير صالحة")
+                    return@launch
+                }
+                _state.update { st ->
+                    st.copy(
+                        driveBusy = false,
+                        data = parsed.data,
+                        sunnah = parsed.sunnah,
+                        dhikrCounts = parsed.dhikrCounts,
+                        adhkarDone = parsed.adhkarDone,
+                        backups = parsed.backups,
+                        settings = parsed.settings.copy(
+                            onboardingDone = true,
+                            userProfile = st.settings.userProfile.copy(
+                                isGoogleConnected = true,
+                                lastSyncTime = DateUtils.nowTimestamp()
+                            )
+                        )
+                    )
+                }
+                persist()
+                showToast("تم استرجاع النسخة من حساب جوجل بنجاح")
+            } catch (e: Throwable) {
+                _state.update { it.copy(driveBusy = false) }
+                showToast(e.message ?: "تعذّر استرجاع النسخة من حساب جوجل")
+            }
+        }
     }
 
     fun signOutProfile() {
@@ -250,7 +464,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 data = st.data,
                 sunnah = st.sunnah,
                 settings = st.settings,
-                backups = st.backups
+                backups = st.backups,
+                dhikrCounts = st.dhikrCounts,
+                adhkarDone = st.adhkarDone
             )
         )
     }
@@ -261,6 +477,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             st.copy(
                 data = parsed.data,
                 sunnah = parsed.sunnah,
+                dhikrCounts = parsed.dhikrCounts,
+                adhkarDone = parsed.adhkarDone,
                 settings = parsed.settings.copy(
                     onboardingDone = true,
                     userProfile = if (parsed.settings.userProfile.signedIn) {
@@ -290,6 +508,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 data = chosen.data,
                 sunnah = chosen.sunnah,
+                dhikrCounts = chosen.dhikrCounts,
+                adhkarDone = chosen.adhkarDone,
                 settings = it.settings.copy(
                     qadaDone = chosen.qadaDone,
                     qadaLog = chosen.qadaLog
@@ -306,6 +526,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 data = emptyMap(),
                 sunnah = emptyMap(),
+                dhikrCounts = emptyMap(),
+                adhkarDone = emptyMap(),
                 settings = it.settings.copy(
                     qadaDone = emptyMap(),
                     qadaLog = emptyList()
@@ -338,7 +560,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 data = st.data,
                 sunnah = st.sunnah,
                 settings = newSettings,
-                backups = st.backups
+                backups = st.backups,
+                dhikrCounts = st.dhikrCounts,
+                adhkarDone = st.adhkarDone
             )
         )
         _state.update {
@@ -358,13 +582,15 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             data = st.data.mapValues { it.value.toMap() },
             sunnah = st.sunnah.mapValues { it.value.toSet() },
             qadaDone = st.settings.qadaDone.toMap(),
-            qadaLog = st.settings.qadaLog.toList()
+            qadaLog = st.settings.qadaLog.toList(),
+            dhikrCounts = st.dhikrCounts.mapValues { it.value.toMap() },
+            adhkarDone = st.adhkarDone.mapValues { it.value.toSet() }
         )
     }
 
     private fun performDailyBackupIfNeeded(): Boolean {
         val st = _state.value
-        if (st.data.isEmpty() && st.sunnah.isEmpty()) return false
+        if (st.data.isEmpty() && st.sunnah.isEmpty() && st.dhikrCounts.isEmpty()) return false
         val already = st.backups.any { it.t == st.todayKey && it.tag.isEmpty() }
         if (already) return false
         val updated = buildList {
@@ -395,6 +621,24 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             1600 to "قدوة",
             2500 to "إمام الهمة"
         )
+
+        /** Prayed = jamaa or alone (missed does not count as prayed). */
+        fun countPrayed(dayMap: Map<String, String>?): Int {
+            if (dayMap == null) return 0
+            return Prayer.entries.count {
+                dayMap[it.id] == PrayerStatus.JAMAA.id || dayMap[it.id] == PrayerStatus.ALONE.id
+            }
+        }
+
+        fun prayedStreak(data: Map<String, Map<String, String>>, todayKey: String): Int {
+            var cur = 0
+            var i = if (countPrayed(data[todayKey]) == 5) 0 else 1
+            while (i < 4000 && countPrayed(data[DateUtils.addDaysToKey(todayKey, -i)]) == 5) {
+                cur++
+                i++
+            }
+            return cur
+        }
 
         fun countDone(dayMap: Map<String, String>?): Int {
             if (dayMap == null) return 0

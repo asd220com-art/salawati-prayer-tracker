@@ -1,5 +1,7 @@
 package com.salawati.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,16 +20,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,19 +41,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.salawati.app.auth.GoogleCloudConfig
-import com.salawati.app.data.PrayerStorage
+import com.salawati.app.auth.GoogleAuthManager
 import com.salawati.app.model.AppAccents
 import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.ui.PrayerViewModel
@@ -59,6 +58,12 @@ import com.salawati.app.ui.components.SectionHeading
 import com.salawati.app.ui.components.StarfieldOverlay
 import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
+import com.salawati.app.update.AppUpdate
+import com.salawati.app.update.ReleaseInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun SettingsScreen(
@@ -67,19 +72,65 @@ fun SettingsScreen(
     currentBgTheme: BackgroundTheme,
     onSelectAccent: (String) -> Unit,
     onSelectBackground: (BackgroundTheme) -> Unit,
-    onOpenProfileSheet: () -> Unit,
+    onGoogleSignedIn: (name: String, email: String) -> Unit,
     onRequestSignOut: () -> Unit,
-    onExportJson: () -> String,
-    onRequestImport: (String) -> Unit,
-    onRequestRestoreBackup: (Int) -> Unit,
+    onBackupToDrive: () -> Unit,
+    onRestoreFromDrive: () -> Unit,
     onRequestWipe: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
-    var backupText by remember { mutableStateOf("") }
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val rewards = remember(state.data, state.sunnah, state.todayKey) {
         PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey)
+    }
+    val prof = state.settings.userProfile
+    val currentVersion = remember { AppUpdate.currentVersion(context) }
+
+    var signingIn by remember { mutableStateOf(false) }
+    val signInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        signingIn = false
+        try {
+            val account = GoogleAuthManager.accountFromResult(result.data)
+            onGoogleSignedIn(account.displayName.orEmpty(), account.email.orEmpty())
+        } catch (e: Throwable) {
+            onShowToast(e.message ?: "تعذّر تسجيل الدخول بجوجل")
+        }
+    }
+    fun launchGoogleSignIn() {
+        signingIn = true
+        try {
+            signInLauncher.launch(GoogleAuthManager.signInIntent(context))
+        } catch (e: Throwable) {
+            signingIn = false
+            onShowToast("تعذّر فتح تسجيل الدخول بجوجل على هذا الجهاز")
+        }
+    }
+
+    var confirmRestore by remember { mutableStateOf(false) }
+
+    // Update check state
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var updateMessage by remember { mutableStateOf("") }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var downloadedApk by remember { mutableStateOf<File?>(null) }
+    var showInstallPermissionHelp by remember { mutableStateOf(false) }
+
+    fun startInstall(file: File) {
+        if (AppUpdate.canInstallPackages(context)) {
+            try {
+                AppUpdate.installApk(context, file)
+            } catch (e: Throwable) {
+                onShowToast("تعذّر فتح مثبّت التحديث")
+            }
+        } else {
+            showInstallPermissionHelp = true
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -92,22 +143,15 @@ fun SettingsScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
-            // 1. User Profile Card
-            SectionHeading("حساب المستخدم")
+            // 1. Google account
+            SectionHeading("حساب جوجل")
             GlowingCard3D(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenProfileSheet),
-                tintColor = if (state.settings.userProfile.signedIn) {
-                    accentColor.copy(alpha = 0.14f)
-                } else {
-                    SalawatiColors.CardBg
-                },
+                modifier = Modifier.fillMaxWidth(),
+                tintColor = if (prof.signedIn) accentColor.copy(alpha = 0.14f) else SalawatiColors.CardBg,
                 glowColor = accentColor,
                 borderAlpha = 0.28f,
                 elevation = 8.dp
             ) {
-                val prof = state.settings.userProfile
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -135,18 +179,16 @@ fun SettingsScreen(
                             } else {
                                 Icon(
                                     imageVector = AppIcons.Person,
-                                    contentDescription = "حساب المستخدم",
+                                    contentDescription = "حساب جوجل",
                                     tint = Color.White,
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
                         }
-
                         Spacer(modifier = Modifier.width(14.dp))
-
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (prof.signedIn) prof.displayName else "تسجيل الدخول بحساب Google",
+                                text = if (prof.signedIn) prof.displayName else "تسجيل الدخول بحساب جوجل",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SalawatiColors.TextPrimary
@@ -155,86 +197,49 @@ fun SettingsScreen(
                             Text(
                                 text = when {
                                     prof.signedIn && prof.email.isNotBlank() -> prof.email
-                                    prof.signedIn -> "ملف شخصي محلي"
-                                    else -> "اضغط لتسجيل الدخول وحفظ ملفك الشخصي"
+                                    prof.signedIn -> "متصل بحساب جوجل"
+                                    else -> "سجّل دخولك لحفظ نسخة احتياطية على حسابك"
                                 },
                                 fontSize = 12.sp,
                                 color = SalawatiColors.TextSecondary
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SalawatiColors.Gold.copy(alpha = 0.18f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(SalawatiColors.Gold.copy(alpha = 0.18f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = "المستوى ${rewards.level} • ${rewards.xp} نقطة",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SalawatiColors.Gold
-                                    )
-                                }
-                                if (prof.signedIn) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.08f))
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = if (prof.isGoogleConnected && GoogleCloudConfig.isConfigured) {
-                                                "متصل بـ Drive"
-                                            } else {
-                                                "حفظ محلي"
-                                            },
-                                            fontSize = 11.sp,
-                                            color = SalawatiColors.TextMuted
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "المستوى ${rewards.level} • ${rewards.xp} نقطة • الأوسمة ${rewards.unlockedCount}/${rewards.badges.size}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SalawatiColors.Gold
+                                )
                             }
-                        }
-
-                        if (prof.signedIn) {
-                            Icon(
-                                imageVector = AppIcons.Edit,
-                                contentDescription = "تعديل",
-                                tint = SalawatiColors.Gold,
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(12.dp))
                     if (prof.signedIn) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = SalawatiColors.DividerSoft)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "الأوسمة المفتوحة: ${rewards.unlockedCount}/${rewards.badges.size}",
-                                fontSize = 12.sp,
-                                color = SalawatiColors.TextSecondary
-                            )
-                            Text(
-                                text = "تسجيل الخروج",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = SalawatiColors.MissedText,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = onRequestSignOut)
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
-                        }
+                        Text(
+                            text = "تسجيل الخروج",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.MissedText,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onRequestSignOut)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    } else {
+                        SettingsActionButton(
+                            text = if (signingIn) "جارٍ تسجيل الدخول…" else "تسجيل الدخول بحساب جوجل",
+                            background = Color.White,
+                            textColor = Color(0xFF1A2426),
+                            enabled = !signingIn,
+                            onClick = { launchGoogleSignIn() }
+                        )
                     }
                 }
             }
@@ -332,20 +337,15 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Backup & Sync
-            SectionHeading("النسخ الاحتياطي والمزامنة")
+
+            // 3. Google Drive backup
+            SectionHeading("النسخة الاحتياطية على حساب جوجل")
             GlowingCard3D(
                 modifier = Modifier.fillMaxWidth(),
                 tintColor = SalawatiColors.CardBg,
                 glowColor = Color(0xFF4A8FE0)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    val verifiedLine = when (state.saveVerified) {
-                        true -> "تم التأكد من الحفظ المحلي."
-                        false -> "تعذّر التأكد من آخر حفظ."
-                        null -> ""
-                    }
-                    val lastSave = state.settings.lastSave.ifBlank { "لم يتم بعد" }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = AppIcons.Cloud,
@@ -355,214 +355,155 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "آخر حفظ: $lastSave",
-                            fontSize = 12.sp,
+                            text = if (prof.signedIn) {
+                                "الحساب: ${prof.email.ifBlank { prof.displayName }}"
+                            } else {
+                                "سجّل الدخول بحساب جوجل أولاً لتفعيل النسخة الاحتياطية"
+                            },
+                            fontSize = 13.sp,
                             color = SalawatiColors.TextPrimary,
                             fontWeight = FontWeight.Medium
                         )
                     }
-                    if (verifiedLine.isNotEmpty()) {
-                        Text(
-                            text = verifiedLine,
-                            fontSize = 11.sp,
-                            color = SalawatiColors.JamaaText,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "آخر حفظ على حساب جوجل: ${prof.lastSyncTime.ifBlank { "لم يتم بعد" }}",
+                        fontSize = 12.sp,
+                        color = SalawatiColors.TextSecondary
+                    )
+                    Text(
+                        text = "تُحفظ النسخة في مساحة التطبيق الخاصة على Google Drive، وتقدر تسترجعها على أي موبايل جديد بعد تسجيل الدخول بنفس الحساب.",
+                        fontSize = 11.sp,
+                        color = SalawatiColors.TextSecondary,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(92.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.25f))
-                                .border(
-                                    1.dp,
-                                    Color.White.copy(alpha = 0.12f),
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .padding(8.dp)
-                        ) {
-                            if (backupText.isEmpty()) {
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                    Text(
-                                        text = "هنا يظهر نص النسخة الاحتياطية عند التصدير. للاستيراد الصق النص هنا.",
-                                        fontSize = 12.sp,
-                                        color = SalawatiColors.TextSecondary.copy(alpha = 0.7f),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                            BasicTextField(
-                                value = backupText,
-                                onValueChange = { backupText = it },
-                                textStyle = TextStyle(
-                                    color = SalawatiColors.TextMuted,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace
-                                ),
-                                cursorBrush = SolidColor(accentColor),
-                                modifier = Modifier.fillMaxSize()
+                    if (state.driveBusy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                color = accentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "جارٍ الاتصال بحساب جوجل…",
+                                fontSize = 13.sp,
+                                color = SalawatiColors.TextMuted
                             )
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(accentColor)
-                                .clickable {
-                                    val json = onExportJson()
-                                    backupText = json
-                                    clipboard.setText(AnnotatedString(json))
-                                    onShowToast("تم نسخ النسخة الاحتياطية")
-                                }
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "تصدير ونسخ",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                        Box(modifier = Modifier.weight(1f)) {
+                            SettingsActionButton(
+                                text = "حفظ نسخة الآن",
+                                background = accentColor,
+                                textColor = Color.White,
+                                enabled = prof.signedIn && !state.driveBusy,
+                                onClick = onBackupToDrive
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF2C5A63))
-                                .clickable {
-                                    val trimmed = backupText.trim()
-                                    val parsed = PrayerStorage.parsePayload(trimmed)
-                                    if (parsed == null) {
-                                        onShowToast("النص غير صالح")
-                                    } else {
-                                        onRequestImport(trimmed)
-                                    }
-                                }
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "استيراد",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                        Box(modifier = Modifier.weight(1f)) {
+                            SettingsActionButton(
+                                text = "استرجاع النسخة",
+                                background = Color(0xFF2C5A63),
+                                textColor = Color.White,
+                                enabled = prof.signedIn && !state.driveBusy,
+                                onClick = { confirmRestore = true }
                             )
                         }
                     }
                 }
             }
 
-            // 4. Automatic Daily Backups
-            SectionHeading("النسخ التلقائية")
+            // 4. App update
+            SectionHeading("تحديث التطبيق")
             GlowingCard3D(
                 modifier = Modifier.fillMaxWidth(),
                 tintColor = SalawatiColors.CardBg,
-                glowColor = Color.White.copy(alpha = 0.16f)
+                glowColor = accentColor
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    if (state.backups.isEmpty()) {
+                    Text(
+                        text = "الإصدار الحالي: $currentVersion",
+                        fontSize = 13.sp,
+                        color = SalawatiColors.TextPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (updateMessage.isNotBlank()) {
                         Text(
-                            text = "لا توجد نسخ تلقائية بعد. تُنشأ أول نسخة عند أول فتح للتطبيق كل يوم.",
+                            text = updateMessage,
                             fontSize = 12.sp,
                             color = SalawatiColors.TextSecondary,
-                            lineHeight = 18.sp
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
-                    } else {
-                        state.backups.forEachIndexed { idx, b ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = buildString {
-                                            append(b.t)
-                                            if (b.tag.isNotBlank()) append(" (${b.tag})")
-                                        },
-                                        fontSize = 14.sp,
-                                        color = SalawatiColors.TextPrimary
-                                    )
-                                    Text(
-                                        text = "${b.days} يوم مسجّل",
-                                        fontSize = 12.sp,
-                                        color = SalawatiColors.TextSecondary
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF2C5A63))
-                                        .clickable { onRequestRestoreBackup(idx) }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "استرجاع",
-                                        fontSize = 13.sp,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                            if (idx < state.backups.lastIndex || state.settings.corruptRaw.isNotBlank()) {
-                                HorizontalDivider(color = SalawatiColors.DividerSoft)
-                            }
-                        }
                     }
-                    if (state.settings.corruptRaw.isNotBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "نسخة تالفة محفوظة",
-                                    fontSize = 14.sp,
-                                    color = SalawatiColors.TextPrimary
-                                )
-                                Text(
-                                    text = "تعذّرت قراءتها، لكن النص محفوظ لمحاولة إصلاحه",
-                                    fontSize = 12.sp,
-                                    color = SalawatiColors.TextSecondary
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF2C5A63))
-                                    .clickable {
-                                        backupText = state.settings.corruptRaw
-                                        onShowToast("ظهر النص التالف في مربع النسخ الاحتياطي")
+                    if (downloading) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { downloadProgress },
+                            color = accentColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "جارٍ تنزيل التحديث… ${(downloadProgress * 100).toInt()}%",
+                            fontSize = 12.sp,
+                            color = SalawatiColors.TextMuted,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    SettingsActionButton(
+                        text = when {
+                            checkingUpdate -> "جارٍ التحقق…"
+                            downloading -> "جارٍ التنزيل…"
+                            downloadedApk != null -> "تثبيت التحديث الآن"
+                            else -> "تحقق من نسخة جديدة"
+                        },
+                        background = accentColor,
+                        textColor = Color.White,
+                        enabled = !checkingUpdate && !downloading,
+                        onClick = {
+                            val ready = downloadedApk
+                            if (ready != null) {
+                                startInstall(ready)
+                            } else {
+                                checkingUpdate = true
+                                updateMessage = ""
+                                scope.launch {
+                                    try {
+                                        val release = withContext(Dispatchers.IO) {
+                                            AppUpdate.fetchLatestRelease()
+                                        }
+                                        checkingUpdate = false
+                                        when {
+                                            release == null ->
+                                                updateMessage = "لا توجد إصدارات منشورة بعد."
+                                            AppUpdate.isNewer(release.version, currentVersion) ->
+                                                availableRelease = release
+                                            else ->
+                                                updateMessage = "أنت على أحدث نسخة ($currentVersion). لا يوجد تحديث جديد."
+                                        }
+                                    } catch (e: Throwable) {
+                                        checkingUpdate = false
+                                        updateMessage = "تعذّر التحقق من التحديث. تأكد من اتصالك بالإنترنت وحاول مرة أخرى."
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "عرض",
-                                    fontSize = 13.sp,
-                                    color = Color.White
-                                )
+                                }
                             }
                         }
-                    }
+                    )
                 }
             }
 
-            // 5. Data & App Info
+            // 5. Data
             SectionHeading("البيانات والتطبيق")
             Box(
                 modifier = Modifier
@@ -583,7 +524,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "صلواتي  •  الإصدار 2.0.0",
+                text = "صلواتي  •  الإصدار $currentVersion",
                 fontSize = 12.sp,
                 color = SalawatiColors.TextDim,
                 textAlign = TextAlign.Center,
@@ -592,6 +533,143 @@ fun SettingsScreen(
                     .padding(top = 20.dp, bottom = 18.dp)
             )
         }
+    }
+
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("استرجاع النسخة من حساب جوجل") },
+            text = {
+                Text("سيتم استبدال بياناتك الحالية على هذا الجهاز بالنسخة المحفوظة على حساب جوجل. هل أنت متأكد؟")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRestore = false
+                    onRestoreFromDrive()
+                }) { Text("استرجاع") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestore = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    val release = availableRelease
+    if (release != null) {
+        AlertDialog(
+            onDismissRequest = { if (!downloading) availableRelease = null },
+            title = { Text("يوجد إصدار جديد: ${release.version}") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = release.notes.ifBlank { AppUpdate.WHATS_NEW_TEXT },
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp
+                    )
+                    if (downloading) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { downloadProgress },
+                            color = accentColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "جارٍ التنزيل… ${(downloadProgress * 100).toInt()}%",
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !downloading,
+                    onClick = {
+                        downloading = true
+                        downloadProgress = 0f
+                        scope.launch {
+                            try {
+                                val file = withContext(Dispatchers.IO) {
+                                    AppUpdate.downloadApk(context, release) { progress ->
+                                        scope.launch { downloadProgress = progress }
+                                    }
+                                }
+                                downloading = false
+                                downloadedApk = file
+                                availableRelease = null
+                                updateMessage = "تم تنزيل الإصدار ${release.version}. اضغط «تثبيت التحديث الآن» لإكمال التثبيت."
+                                startInstall(file)
+                            } catch (e: Throwable) {
+                                downloading = false
+                                onShowToast("تعذّر تنزيل التحديث. حاول مرة أخرى.")
+                            }
+                        }
+                    }
+                ) { Text("تنزيل وتثبيت") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !downloading,
+                    onClick = { availableRelease = null }
+                ) { Text("لاحقاً") }
+            }
+        )
+    }
+
+    if (showInstallPermissionHelp) {
+        AlertDialog(
+            onDismissRequest = { showInstallPermissionHelp = false },
+            title = { Text("السماح بتثبيت التحديث") },
+            text = {
+                Text(
+                    "عشان التطبيق يقدر يثبّت التحديث بنفسه، لازم تسمح له مرة واحدة بالتثبيت من هذا المصدر. " +
+                        "هنفتح لك الإعدادات دلوقتي، فعّل خيار «السماح من هذا المصدر» لصلواتي، " +
+                        "وبعدين ارجع واضغط «تثبيت التحديث الآن»."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showInstallPermissionHelp = false
+                    try {
+                        AppUpdate.openInstallPermissionSettings(context)
+                    } catch (e: Throwable) {
+                        onShowToast("تعذّر فتح الإعدادات")
+                    }
+                }) { Text("فتح الإعدادات") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInstallPermissionHelp = false }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionButton(
+    text: String,
+    background: Color,
+    textColor: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (enabled) background else background.copy(alpha = 0.4f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

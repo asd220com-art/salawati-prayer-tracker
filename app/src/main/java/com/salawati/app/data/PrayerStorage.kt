@@ -49,6 +49,8 @@ class PrayerStorage(context: Context) {
             root.put("v", 2)
             root.put("data", mapOfMapsToJson(p.data))
             root.put("sunnah", mapOfSetsToJson(p.sunnah))
+            root.put("dhikrCounts", mapOfIntMapsToJson(p.dhikrCounts))
+            root.put("adhkarDone", mapOfSetsToJson(p.adhkarDone))
 
             val st = JSONObject()
             st.put("accent", p.settings.accent)
@@ -71,6 +73,21 @@ class PrayerStorage(context: Context) {
             st.put("qadaLog", qLog)
             st.put("lastSave", p.settings.lastSave)
             st.put("corruptRaw", p.settings.corruptRaw)
+            val adhanObj = JSONObject()
+            p.settings.adhanEnabled.forEach { (k, v) -> adhanObj.put(k, v) }
+            st.put("adhanEnabled", adhanObj)
+            st.put("salawatEnabled", p.settings.salawatEnabled)
+            st.put("salawatIntervalMin", p.settings.salawatIntervalMin)
+            st.put("quietStartHour", p.settings.quietStartHour)
+            st.put("quietEndHour", p.settings.quietEndHour)
+            st.put("adhkarReminderEnabled", p.settings.adhkarReminderEnabled)
+            st.put("weeklySummaryEnabled", p.settings.weeklySummaryEnabled)
+            st.put("locationLat", p.settings.locationLat)
+            st.put("locationLon", p.settings.locationLon)
+            st.put("locationName", p.settings.locationName)
+            val favArr = JSONArray()
+            p.settings.favoriteAdhkar.forEach { favArr.put(it) }
+            st.put("favoriteAdhkar", favArr)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -87,6 +104,8 @@ class PrayerStorage(context: Context) {
                 val bql = JSONArray()
                 b.qadaLog.forEach { bql.put(it) }
                 bo.put("qadaLog", bql)
+                bo.put("dhikrCounts", mapOfIntMapsToJson(b.dhikrCounts))
+                bo.put("adhkarDone", mapOfSetsToJson(b.adhkarDone))
                 bks.put(bo)
             }
             root.put("backups", bks)
@@ -98,7 +117,7 @@ class PrayerStorage(context: Context) {
                 val trimmed = raw.trim()
                 if (!trimmed.startsWith("{")) return null
                 val o = JSONObject(trimmed)
-                if (o.optInt("v", 0) == 2) {
+                if (o.optInt("v", 0) in 2..3) {
                     val dataObj = o.optJSONObject("data") ?: return null
                     val dataMap = jsonToMapOfMaps(dataObj)
                     val sunnahMap = jsonToMapOfSets(o.optJSONObject("sunnah"))
@@ -114,7 +133,7 @@ class PrayerStorage(context: Context) {
                         )
                     } else UserProfile()
                     val settings = AppSettings(
-                        accent = stObj.optString("accent", "#3aa596").ifBlank { "#3aa596" },
+                        accent = stObj.optString("accent", "#d9a93f").ifBlank { "#d9a93f" },
                         backgroundTheme = stObj.optString(
                             "backgroundTheme",
                             BackgroundTheme.ISLAMIC_NIGHT.id
@@ -124,7 +143,19 @@ class PrayerStorage(context: Context) {
                         qadaDone = jsonToIntMap(stObj.optJSONObject("qadaDone")),
                         qadaLog = jsonToStringList(stObj.optJSONArray("qadaLog")),
                         lastSave = stObj.optString("lastSave", ""),
-                        corruptRaw = stObj.optString("corruptRaw", "")
+                        corruptRaw = stObj.optString("corruptRaw", ""),
+                        adhanEnabled = jsonToBoolMap(stObj.optJSONObject("adhanEnabled")),
+                        salawatEnabled = stObj.optBoolean("salawatEnabled", false),
+                        salawatIntervalMin = stObj.optInt("salawatIntervalMin", 30),
+                        quietStartHour = stObj.optInt("quietStartHour", 23),
+                        quietEndHour = stObj.optInt("quietEndHour", 6),
+                        adhkarReminderEnabled = stObj.optBoolean("adhkarReminderEnabled", true),
+                        weeklySummaryEnabled = stObj.optBoolean("weeklySummaryEnabled", true),
+                        locationLat = stObj.optDouble("locationLat", 29.6000),
+                        locationLon = stObj.optDouble("locationLon", 32.3167),
+                        locationName = stObj.optString("locationName", "مصر — العين السخنة")
+                            .ifBlank { "مصر — العين السخنة" },
+                        favoriteAdhkar = jsonToStringList(stObj.optJSONArray("favoriteAdhkar")).toSet()
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))
                     AppPayload(
@@ -132,7 +163,9 @@ class PrayerStorage(context: Context) {
                         data = dataMap,
                         sunnah = sunnahMap,
                         settings = settings,
-                        backups = backups
+                        backups = backups,
+                        dhikrCounts = jsonToMapOfIntMaps(o.optJSONObject("dhikrCounts")),
+                        adhkarDone = jsonToMapOfSets(o.optJSONObject("adhkarDone"))
                     )
                 } else {
                     val dataMap = jsonToMapOfMaps(o)
@@ -223,6 +256,40 @@ class PrayerStorage(context: Context) {
             return result
         }
 
+        private fun mapOfIntMapsToJson(map: Map<String, Map<String, Int>>): JSONObject {
+            val outer = JSONObject()
+            map.forEach { (dateKey, dayMap) ->
+                val inner = JSONObject()
+                dayMap.forEach { (fid, count) -> if (count > 0) inner.put(fid, count) }
+                if (inner.length() > 0) outer.put(dateKey, inner)
+            }
+            return outer
+        }
+
+        private fun jsonToMapOfIntMaps(obj: JSONObject?): Map<String, Map<String, Int>> {
+            if (obj == null) return emptyMap()
+            val result = mutableMapOf<String, Map<String, Int>>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val dateKey = keys.next()
+                val inner = jsonToIntMap(obj.optJSONObject(dateKey))
+                    .filterValues { it > 0 }
+                if (inner.isNotEmpty()) result[dateKey] = inner
+            }
+            return result
+        }
+
+        private fun jsonToBoolMap(obj: JSONObject?): Map<String, Boolean> {
+            if (obj == null) return emptyMap()
+            val result = mutableMapOf<String, Boolean>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                result[k] = obj.optBoolean(k, true)
+            }
+            return result
+        }
+
         private fun parseBackups(arr: JSONArray?): List<BackupEntry> {
             if (arr == null) return emptyList()
             val list = mutableListOf<BackupEntry>()
@@ -237,7 +304,9 @@ class PrayerStorage(context: Context) {
                         data = jsonToMapOfMaps(dataObj),
                         sunnah = jsonToMapOfSets(bo.optJSONObject("sunnah")),
                         qadaDone = jsonToIntMap(bo.optJSONObject("qadaDone")),
-                        qadaLog = jsonToStringList(bo.optJSONArray("qadaLog"))
+                        qadaLog = jsonToStringList(bo.optJSONArray("qadaLog")),
+                        dhikrCounts = jsonToMapOfIntMaps(bo.optJSONObject("dhikrCounts")),
+                        adhkarDone = jsonToMapOfSets(bo.optJSONObject("adhkarDone"))
                     )
                 )
             }

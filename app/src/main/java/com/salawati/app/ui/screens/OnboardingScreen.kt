@@ -1,5 +1,7 @@
 package com.salawati.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,16 +34,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.salawati.app.auth.GoogleCloudConfig
+import com.salawati.app.auth.GoogleAuthManager
 import com.salawati.app.ui.components.GlowingCard3D
-import com.salawati.app.ui.components.SheetGrabHandle
-import com.salawati.app.ui.components.SheetOverlay
 import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
 
@@ -49,9 +48,23 @@ import com.salawati.app.ui.theme.SalawatiColors
 fun OnboardingScreen(
     accentColor: Color,
     onContinueGuest: () -> Unit,
-    onSignInProfile: (name: String, email: String, isGoogle: Boolean) -> Unit
+    onGoogleSignedIn: (name: String, email: String) -> Unit,
+    onShowToast: (String) -> Unit
 ) {
-    var showProfileSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var signingIn by remember { mutableStateOf(false) }
+
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        signingIn = false
+        try {
+            val account = GoogleAuthManager.accountFromResult(result.data)
+            onGoogleSignedIn(account.displayName.orEmpty(), account.email.orEmpty())
+        } catch (e: Throwable) {
+            onShowToast(e.message ?: "تعذّر تسجيل الدخول بجوجل")
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -68,7 +81,6 @@ fun OnboardingScreen(
         ) {
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Hero Branding
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     modifier = Modifier
@@ -124,7 +136,6 @@ fun OnboardingScreen(
 
                 Spacer(modifier = Modifier.height(26.dp))
 
-                // Quick Feature Highlights
                 GlowingCard3D(
                     modifier = Modifier.fillMaxWidth(),
                     tintColor = Color.White.copy(alpha = 0.05f),
@@ -147,13 +158,12 @@ fun OnboardingScreen(
                         OnboardingFeatureRow(
                             icon = AppIcons.Cloud,
                             iconColor = Color(0xFF4A8FE0),
-                            text = "نسخ احتياطي تلقائي وحساب مستخدم خاص بك"
+                            text = "نسخة احتياطية على حساب جوجل ترجع لها على أي موبايل"
                         )
                     }
                 }
             }
 
-            // Action Buttons
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -165,31 +175,46 @@ fun OnboardingScreen(
                         .shadow(10.dp, RoundedCornerShape(18.dp), spotColor = Color.White.copy(alpha = 0.25f))
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color.White)
-                        .clickable { showProfileSheet = true },
+                        .clickable(enabled = !signingIn) {
+                            signingIn = true
+                            try {
+                                launcher.launch(GoogleAuthManager.signInIntent(context))
+                            } catch (e: Throwable) {
+                                signingIn = false
+                                onShowToast("تعذّر فتح تسجيل الدخول بجوجل على هذا الجهاز")
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF4285F4).copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
+                    if (signingIn) {
+                        CircularProgressIndicator(
+                            color = Color(0xFF4285F4),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF4285F4).copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "G",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF4285F4)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "G",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF4285F4)
+                                text = "تسجيل الدخول بحساب جوجل",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1A2426)
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "تسجيل الدخول بحساب Google",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1A2426)
-                        )
                     }
                 }
 
@@ -200,42 +225,27 @@ fun OnboardingScreen(
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color.White.copy(alpha = 0.08f))
                         .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
-                        .clickable(onClick = onContinueGuest),
+                        .clickable(enabled = !signingIn, onClick = onContinueGuest),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "المتابعة بدون تسجيل",
+                        text = "المتابعة بدون تسجيل الآن",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = SalawatiColors.TextPrimary
                     )
                 }
 
-                if (!GoogleCloudConfig.isConfigured) {
-                    Text(
-                        text = "ملاحظة: المزامنة السحابية التلقائية مع Google Drive تتفعل فور ربط معرّف OAuth من Google Cloud.",
-                        fontSize = 11.sp,
-                        color = SalawatiColors.TextSecondary.copy(alpha = 0.8f),
-                        textAlign = TextAlign.Center,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    )
-                }
+                Text(
+                    text = "بتسجيل الدخول تقدر تحفظ نسخة احتياطية من صلواتك على حساب جوجل وتسترجعها لو غيّرت موبايلك.",
+                    fontSize = 11.sp,
+                    color = SalawatiColors.TextSecondary.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
             }
         }
-
-        // Profile Sign-In Sheet
-        ProfileSignInSheet(
-            visible = showProfileSheet,
-            accentColor = accentColor,
-            initialName = "",
-            initialEmail = "",
-            onSubmit = { name, email ->
-                showProfileSheet = false
-                onSignInProfile(name, email, GoogleCloudConfig.isConfigured)
-            },
-            onDismiss = { showProfileSheet = false }
-        )
     }
 }
 
@@ -265,127 +275,6 @@ private fun OnboardingFeatureRow(
             text = text,
             fontSize = 14.sp,
             color = SalawatiColors.TextPrimary
-        )
-    }
-}
-
-@Composable
-fun ProfileSignInSheet(
-    visible: Boolean,
-    accentColor: Color,
-    initialName: String,
-    initialEmail: String,
-    onSubmit: (name: String, email: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var name by remember(visible, initialName) { mutableStateOf(initialName) }
-    var email by remember(visible, initialEmail) { mutableStateOf(initialEmail) }
-
-    SheetOverlay(visible = visible, onDismiss = onDismiss) {
-        SheetGrabHandle()
-        Text(
-            text = "حساب المستخدم",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = SalawatiColors.Gold
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = if (GoogleCloudConfig.isConfigured) {
-                "سجّل بحساب Google لمزامنة النسخ الاحتياطية تلقائياً."
-            } else {
-                "أنشئ ملفك الشخصي الآن. ربط Google Drive السحابي يتفعل تلقائياً عند إضافة OAuth Client ID."
-            },
-            fontSize = 12.sp,
-            color = SalawatiColors.TextSecondary,
-            textAlign = TextAlign.Center,
-            lineHeight = 18.sp
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-
-        ProfileInputField(
-            value = name,
-            onValueChange = { name = it },
-            placeholder = "الاسم (مثال: أحمد محمد)",
-            accentColor = accentColor
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        ProfileInputField(
-            value = email,
-            onValueChange = { email = it },
-            placeholder = "البريد الإلكتروني (اختياري)",
-            accentColor = accentColor
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(accentColor)
-                .clickable { onSubmit(name, email) },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "حفظ ومتابعة",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "إلغاء",
-                fontSize = 14.sp,
-                color = SalawatiColors.TextSecondary
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileInputField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    accentColor: Color
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black.copy(alpha = 0.28f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                fontSize = 14.sp,
-                color = SalawatiColors.TextSecondary.copy(alpha = 0.7f)
-            )
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = TextStyle(
-                color = SalawatiColors.TextPrimary,
-                fontSize = 15.sp
-            ),
-            cursorBrush = SolidColor(accentColor),
-            modifier = Modifier.fillMaxWidth()
         )
     }
 }

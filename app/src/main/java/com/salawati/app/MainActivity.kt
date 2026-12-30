@@ -1,10 +1,17 @@
 package com.salawati.app
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,12 +26,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,37 +39,47 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.salawati.app.auth.GoogleCloudConfig
+import com.salawati.app.auth.GoogleAuthManager
 import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.Prayer
+import com.salawati.app.reminders.ReminderScheduler
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.components.ConfirmDialogSheet
+import com.salawati.app.ui.components.DrawnIcon
+import com.salawati.app.ui.components.DrawnKind
 import com.salawati.app.ui.components.SalawatiBackground
 import com.salawati.app.ui.components.ToastBanner
-import com.salawati.app.ui.icons.AppIcons
+import com.salawati.app.ui.screens.AdhkarScreen
+import com.salawati.app.ui.screens.AppTab
+import com.salawati.app.ui.screens.HomeScreen
+import com.salawati.app.ui.screens.MoreScreen
 import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
+import com.salawati.app.ui.screens.PrayerTabScreen
 import com.salawati.app.ui.screens.PrayersScreen
-import com.salawati.app.ui.screens.ProfileSignInSheet
+import com.salawati.app.ui.screens.QiblaScreen
 import com.salawati.app.ui.screens.SettingsScreen
 import com.salawati.app.ui.screens.StatsScreen
+import com.salawati.app.ui.screens.StatsV3Screen
+import com.salawati.app.ui.screens.TasbeehScreen
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.ui.theme.SalawatiTheme
+import com.salawati.app.update.AppUpdate
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var vmRef: PrayerViewModel? = null
@@ -70,6 +87,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ReminderScheduler.scheduleAll(applicationContext)
         setContent {
             val vm: PrayerViewModel = viewModel()
             vmRef = vm
@@ -88,7 +106,8 @@ class MainActivity : ComponentActivity() {
                             OnboardingScreen(
                                 accentColor = accentColor,
                                 onContinueGuest = vm::completeOnboarding,
-                                onSignInProfile = vm::signInProfile
+                                onGoogleSignedIn = vm::onGoogleSignedIn,
+                                onShowToast = vm::showToast
                             )
                         } else {
                             SalawatiApp(
@@ -116,6 +135,14 @@ private data class ConfirmDialogState(
     val onConfirm: () -> Unit
 )
 
+private enum class SubPage(val title: String) {
+    MORE("المزيد"),
+    SETTINGS("الإعدادات"),
+    TRACKER("سجل الأيام"),
+    STATS_DETAIL("إحصائيات مفصلة"),
+    QIBLA("اتجاه القبلة")
+}
+
 @Composable
 private fun SalawatiApp(
     vm: PrayerViewModel,
@@ -123,16 +150,44 @@ private fun SalawatiApp(
     bgTheme: BackgroundTheme
 ) {
     val state by vm.state.collectAsState()
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
+    var tab by remember { mutableStateOf(AppTab.HOME) }
+    var subPage by remember { mutableStateOf<SubPage?>(null) }
+    var adhkarInitial by remember { mutableStateOf<String?>(null) }
     var activePrayerSheet by remember { mutableStateOf<Prayer?>(null) }
-    var showProfileSheet by remember { mutableStateOf(false) }
     var confirmDialog by remember { mutableStateOf<ConfirmDialogState?>(null) }
+
+    // Reschedule alarms whenever reminder-related settings change.
+    LaunchedEffect(
+        state.settings.adhanEnabled,
+        state.settings.salawatEnabled,
+        state.settings.salawatIntervalMin,
+        state.settings.adhkarReminderEnabled,
+        state.settings.weeklySummaryEnabled,
+        state.settings.locationLat,
+        state.settings.locationLon
+    ) {
+        ReminderScheduler.scheduleAll(context, state.settings)
+    }
+
+    // Ask for notification permission once (Android 13+).
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(state.toastMessage) {
         if (state.toastMessage != null) {
-            delay(2000)
+            delay(2200)
             vm.clearToast()
         }
     }
@@ -150,120 +205,159 @@ private fun SalawatiApp(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            HorizontalPager(
-                state = pagerState,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-            ) { page ->
-                when (page) {
-                    0 -> PrayersScreen(
-                        state = state,
-                        accentColor = accentColor,
-                        onSelectDate = vm::selectDate,
-                        onGoToToday = vm::goToToday,
-                        onPrayerTap = { prayer ->
-                            if (vm.isFutureSelected()) {
-                                vm.showToast("هذا اليوم لم يأتِ بعد")
-                            } else {
-                                activePrayerSheet = prayer
-                            }
-                        },
-                        onToggleSunnah = vm::toggleSunnah
-                    )
-                    1 -> StatsScreen(
-                        state = state,
-                        accentColor = accentColor,
-                        onSelectPeriod = vm::setPeriod,
-                        onQadaTap = vm::qadaTap,
-                        onQadaUndo = vm::qadaUndo
-                    )
-                    2 -> SettingsScreen(
-                        state = state,
-                        accentColor = accentColor,
-                        currentBgTheme = bgTheme,
-                        onSelectAccent = vm::setAccent,
-                        onSelectBackground = vm::setBackgroundTheme,
-                        onOpenProfileSheet = { showProfileSheet = true },
-                        onRequestSignOut = {
-                            confirmDialog = ConfirmDialogState(
-                                title = "تسجيل الخروج",
-                                message = "سيتم تسجيل الخروج من ملفك الشخصي فقط، وستبقى بيانات صلواتك محفوظة على الجهاز.",
-                                confirmText = "خروج",
-                                onConfirm = { vm.signOutProfile() }
-                            )
-                        },
-                        onExportJson = vm::exportJson,
-                        onRequestImport = { raw ->
-                            confirmDialog = ConfirmDialogState(
-                                title = "استيراد نسخة احتياطية",
-                                message = "سيتم استبدال بياناتك الحالية بالنسخة الملصقة. هل أنت متأكد؟",
-                                confirmText = "استيراد",
-                                onConfirm = { vm.importJson(raw) }
-                            )
-                        },
-                        onRequestRestoreBackup = { idx ->
-                            val b = state.backups.getOrNull(idx)
-                            if (b != null) {
+            ) {
+                when (subPage) {
+                    SubPage.MORE -> SubPageScaffold(title = SubPage.MORE.title, onBack = { subPage = null }) {
+                        MoreScreen(
+                            state = state,
+                            onOpenSettings = { subPage = SubPage.SETTINGS },
+                            onOpenStats = {
+                                subPage = null
+                                tab = AppTab.STATS
+                            },
+                            onOpenQibla = { subPage = SubPage.QIBLA },
+                            onSetAdhan = vm::setAdhanEnabled,
+                            onSetSalawat = vm::setSalawatReminder,
+                            onSetAdhkarReminder = vm::setAdhkarReminder,
+                            onSetWeeklySummary = vm::setWeeklySummary,
+                            onBackupToDrive = vm::backupToDrive,
+                            onRestoreFromDrive = {
                                 confirmDialog = ConfirmDialogState(
-                                    title = "استرجاع نسخة",
-                                    message = "سيتم استبدال بياناتك الحالية بنسخة ${b.t} (${b.days} يوم). يتم حفظ بياناتك الحالية كنسخة قبل الاسترجاع.",
+                                    title = "استرجاع النسخة من جوجل",
+                                    message = "سيتم استبدال بيانات هذا الجهاز بالنسخة المحفوظة على حساب جوجل. متأكد؟",
                                     confirmText = "استرجاع",
-                                    onConfirm = { vm.restoreBackup(idx) }
+                                    onConfirm = { vm.restoreFromDrive() }
                                 )
                             }
-                        },
-                        onRequestWipe = {
-                            confirmDialog = ConfirmDialogState(
-                                title = "مسح كل البيانات",
-                                message = "ستُمسح كل الصلوات والسنن المسجلة وعداد الفوائت، ولا يمكن التراجع.",
-                                confirmText = "مسح",
-                                onConfirm = { vm.wipeAllData() }
-                            )
-                        },
-                        onShowToast = vm::showToast
-                    )
+                        )
+                    }
+                    SubPage.SETTINGS -> SubPageScaffold(title = SubPage.SETTINGS.title, onBack = { subPage = SubPage.MORE }) {
+                        SettingsScreen(
+                            state = state,
+                            accentColor = accentColor,
+                            currentBgTheme = bgTheme,
+                            onSelectAccent = vm::setAccent,
+                            onSelectBackground = vm::setBackgroundTheme,
+                            onGoogleSignedIn = vm::onGoogleSignedIn,
+                            onRequestSignOut = {
+                                confirmDialog = ConfirmDialogState(
+                                    title = "تسجيل الخروج",
+                                    message = "سيتم تسجيل الخروج من حساب جوجل على هذا الجهاز، وستبقى بيانات صلواتك محفوظة على الجهاز وعلى حسابك.",
+                                    confirmText = "خروج",
+                                    onConfirm = {
+                                        GoogleAuthManager.signOut(context) { vm.signOutProfile() }
+                                    }
+                                )
+                            },
+                            onBackupToDrive = vm::backupToDrive,
+                            onRestoreFromDrive = vm::restoreFromDrive,
+                            onRequestWipe = {
+                                confirmDialog = ConfirmDialogState(
+                                    title = "مسح كل البيانات",
+                                    message = "ستُمسح كل الصلوات والأذكار والتسبيح وعداد الفوائت من هذا الجهاز، ولا يمكن التراجع.",
+                                    confirmText = "مسح",
+                                    onConfirm = { vm.wipeAllData() }
+                                )
+                            },
+                            onShowToast = vm::showToast
+                        )
+                    }
+                    SubPage.TRACKER -> SubPageScaffold(title = SubPage.TRACKER.title, onBack = { subPage = null }) {
+                        PrayersScreen(
+                            state = state,
+                            accentColor = accentColor,
+                            onSelectDate = vm::selectDate,
+                            onGoToToday = vm::goToToday,
+                            onPrayerTap = { prayer ->
+                                if (vm.isFutureSelected()) {
+                                    vm.showToast("هذا اليوم لم يأتِ بعد")
+                                } else {
+                                    activePrayerSheet = prayer
+                                }
+                            },
+                            onToggleSunnah = vm::toggleSunnah
+                        )
+                    }
+                    SubPage.STATS_DETAIL -> SubPageScaffold(title = SubPage.STATS_DETAIL.title, onBack = { subPage = null }) {
+                        StatsScreen(
+                            state = state,
+                            accentColor = accentColor,
+                            onSelectPeriod = vm::setPeriod,
+                            onQadaTap = vm::qadaTap,
+                            onQadaUndo = vm::qadaUndo
+                        )
+                    }
+                    SubPage.QIBLA -> SubPageScaffold(title = SubPage.QIBLA.title, onBack = { subPage = SubPage.MORE }) {
+                        QiblaScreen(state = state)
+                    }
+                    null -> when (tab) {
+                        AppTab.HOME -> HomeScreen(
+                            state = state,
+                            onNavigate = { tab = it },
+                            onOpenAdhkar = { categoryId ->
+                                adhkarInitial = categoryId
+                                tab = AppTab.ADHKAR
+                            },
+                            onOpenMore = { subPage = SubPage.MORE },
+                            onTogglePrayer = vm::togglePrayerDoneToday,
+                            onSetSalawat = vm::setSalawatReminder
+                        )
+                        AppTab.PRAYER -> PrayerTabScreen(
+                            state = state,
+                            onTogglePrayer = vm::togglePrayerDoneToday,
+                            onPrayerTap = { prayer ->
+                                vm.goToToday()
+                                activePrayerSheet = prayer
+                            },
+                            onToggleSunnah = { sunnah ->
+                                vm.goToToday()
+                                vm.toggleSunnah(sunnah)
+                            },
+                            onSetLocation = vm::setLocation,
+                            onOpenTracker = { subPage = SubPage.TRACKER },
+                            onShowToast = vm::showToast
+                        )
+                        AppTab.ADHKAR -> AdhkarScreen(
+                            state = state,
+                            initialCategoryId = adhkarInitial,
+                            onCompleteCategory = vm::completeAdhkar,
+                            onToggleFavorite = vm::toggleFavoriteAdhkar,
+                            onIncrementDhikr = { vm.incrementDhikr(it) },
+                            onSetReminder = vm::setAdhkarReminder
+                        )
+                        AppTab.TASBEEH -> TasbeehScreen(
+                            state = state,
+                            onIncrementDhikr = { vm.incrementDhikr(it) }
+                        )
+                        AppTab.STATS -> StatsV3Screen(
+                            state = state,
+                            onEditDay = { dateKey ->
+                                vm.selectDate(dateKey)
+                                subPage = SubPage.TRACKER
+                            },
+                            onQadaTap = vm::qadaTap,
+                            onQadaUndo = vm::qadaUndo,
+                            onSetWeeklySummary = vm::setWeeklySummary
+                        )
+                    }
                 }
             }
 
-            // Bottom Navigation Bar with glowing top indicator bar
-            HorizontalDivider(color = SalawatiColors.CardBorderSoft)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SalawatiColors.NavBg.copy(alpha = 0.94f))
-                    .navigationBarsPadding()
-                    .height(60.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NavTabItem(
-                    label = "الصلوات",
-                    icon = AppIcons.NavPrayers,
-                    selected = pagerState.currentPage == 0,
-                    accentColor = accentColor,
-                    modifier = Modifier.weight(1f),
-                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } }
-                )
-                NavTabItem(
-                    label = "الإحصائيات",
-                    icon = AppIcons.NavStats,
-                    selected = pagerState.currentPage == 1,
-                    accentColor = accentColor,
-                    modifier = Modifier.weight(1f),
-                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } }
-                )
-                NavTabItem(
-                    label = "الإعدادات",
-                    icon = AppIcons.NavSettings,
-                    selected = pagerState.currentPage == 2,
-                    accentColor = accentColor,
-                    modifier = Modifier.weight(1f),
-                    onClick = { scope.launch { pagerState.animateScrollToPage(2) } }
-                )
-            }
+            BottomNav3D(
+                tab = tab,
+                subPageOpen = subPage != null,
+                onSelect = {
+                    tab = it
+                    subPage = null
+                    if (it != AppTab.ADHKAR) adhkarInitial = null
+                }
+            )
         }
 
-        // Prayer Status Bottom Sheet
         PrayerStatusSheet(
             prayer = activePrayerSheet,
             onSelect = { status ->
@@ -273,20 +367,6 @@ private fun SalawatiApp(
             onDismiss = { activePrayerSheet = null }
         )
 
-        // Profile Sign-In / Edit Sheet
-        ProfileSignInSheet(
-            visible = showProfileSheet,
-            accentColor = accentColor,
-            initialName = state.settings.userProfile.displayName,
-            initialEmail = state.settings.userProfile.email,
-            onSubmit = { name, email ->
-                showProfileSheet = false
-                vm.signInProfile(name, email, GoogleCloudConfig.isConfigured)
-            },
-            onDismiss = { showProfileSheet = false }
-        )
-
-        // Confirm Dialog Bottom Sheet
         val dlg = confirmDialog
         ConfirmDialogSheet(
             visible = dlg != null,
@@ -301,60 +381,171 @@ private fun SalawatiApp(
             onDismiss = { confirmDialog = null }
         )
 
-        // Toast Banner
+        var showWhatsNew by remember { mutableStateOf(false) }
+        LaunchedEffect(state.settings.onboardingDone) {
+            val prefs = context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+            val current = AppUpdate.currentVersion(context)
+            if (!state.settings.onboardingDone) {
+                prefs.edit().putString("last_seen_version", current).apply()
+            } else if (prefs.getString("last_seen_version", "") != current) {
+                showWhatsNew = true
+            }
+        }
+        if (showWhatsNew) {
+            fun dismiss() {
+                context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("last_seen_version", AppUpdate.currentVersion(context))
+                    .apply()
+                showWhatsNew = false
+            }
+            AlertDialog(
+                onDismissRequest = { dismiss() },
+                title = { Text(AppUpdate.WHATS_NEW_TITLE, fontWeight = FontWeight.Black) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text(
+                            text = "الإصدار ${AppUpdate.currentVersion(context)}",
+                            fontSize = 13.sp,
+                            color = SalawatiColors.TextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = AppUpdate.WHATS_NEW_TEXT,
+                            fontSize = 14.sp,
+                            lineHeight = 23.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { dismiss() }) {
+                        Text("تمام", fontWeight = FontWeight.Black)
+                    }
+                }
+            )
+        }
+
+        if (state.pendingRestoreOffer) {
+            AlertDialog(
+                onDismissRequest = { vm.dismissRestoreOffer() },
+                title = { Text("وجدنا نسخة احتياطية على حساب جوجل", fontWeight = FontWeight.Black) },
+                text = {
+                    Text("يوجد نسخة محفوظة من بيانات صلواتك على حساب جوجل. تحب تسترجعها على هذا الجهاز؟ سيتم استبدال البيانات الحالية بها.")
+                },
+                confirmButton = {
+                    TextButton(onClick = { vm.restoreFromDrive() }) {
+                        Text("استرجاع النسخة", fontWeight = FontWeight.Black)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { vm.dismissRestoreOffer() }) { Text("لاحقاً") }
+                }
+            )
+        }
+
         ToastBanner(
             message = state.toastMessage,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 78.dp)
+                .padding(bottom = 86.dp)
                 .navigationBarsPadding()
         )
     }
 }
 
 @Composable
-private fun NavTabItem(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+private fun SubPageScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit
 ) {
-    val tint = if (selected) accentColor else SalawatiColors.NavInactive
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .clickable(onClick = onClick)
-    ) {
-        if (selected) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 15.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .width(42.dp)
-                    .height(3.dp)
-                    .shadow(10.dp, RoundedCornerShape(4.dp), ambientColor = accentColor, spotColor = accentColor)
-                    .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-                    .background(accentColor)
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF1C3468), Color(0xFF0D1D40))))
+                    .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .clickable { onBack() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("›", fontSize = 26.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+            }
+            Spacer(modifier = Modifier.width(11.dp))
+            Text(
+                title,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+                color = SalawatiColors.TextPrimary
             )
         }
-        Column(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(23.dp)
+        Box(modifier = Modifier.weight(1f)) { content() }
+    }
+}
+
+@Composable
+private fun BottomNav3D(
+    tab: AppTab,
+    subPageOpen: Boolean,
+    onSelect: (AppTab) -> Unit
+) {
+    val items = listOf(
+        AppTab.HOME to DrawnKind.HOME,
+        AppTab.PRAYER to DrawnKind.CLOCK,
+        AppTab.ADHKAR to DrawnKind.BOOK,
+        AppTab.TASBEEH to DrawnKind.BEADS,
+        AppTab.STATS to DrawnKind.TROPHY
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0A1834), Color(0xFF050D1E))
+                )
             )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                color = tint
-            )
+            .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.35f))
+            .navigationBarsPadding()
+            .height(66.dp)
+            .padding(horizontal = 5.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { (itemTab, kind) ->
+            val selected = tab == itemTab && !subPageOpen
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(
+                        if (selected) Brush.verticalGradient(
+                            listOf(
+                                SalawatiColors.Gold.copy(alpha = 0.22f),
+                                SalawatiColors.Gold.copy(alpha = 0.05f)
+                            )
+                        ) else Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Transparent)
+                        )
+                    )
+                    .clickable { onSelect(itemTab) }
+                    .padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                DrawnIcon(kind = kind, modifier = Modifier.size(25.dp))
+                Text(
+                    itemTab.label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (selected) SalawatiColors.Gold else SalawatiColors.NavInactive
+                )
+            }
         }
     }
 }

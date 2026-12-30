@@ -1,10 +1,87 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Salawati adaptive icon - background layer.
+  Deep green night gradient with a soft teal glow behind the mosque
+  and a faint halo ring for depth. Gradients are inlined with
+  aapt:attr (supported in adaptive icon drawables, API 26+).
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Base diagonal gradient: #132D33 (top-left) to #0A1B20 (bottom-right) -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108">
+                <item android:offset="0" android:color="#16333B" />
+                <item android:offset="0.45" android:color="#10262E" />
+                <item android:offset="1" android:color="#08161B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft teal glow centred behind the dome -->
+    <path android:pathData="M54,6 a48,48 0 1,0 0.01,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="50"
+                android:gradientRadius="48">
+                <item android:offset="0" android:color="#553AA596" />
+                <item android:offset="0.55" android:color="#223AA596" />
+                <item android:offset="1" android:color="#003AA596" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Faint halo ring around the composition -->
     <path
-        android:fillColor="#0E1D24"
-        android:pathData="M0,0h108v108h-108z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#2E3AA596"
+        android:strokeWidth="0.8"
+        android:pathData="M54,20 a34,34 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#183AA596"
+        android:strokeWidth="0.6"
+        android:pathData="M54,15 a39,39 0 1,0 0.01,0 Z" />
+
+    <!-- Bottom vignette for grounding / depth -->
+    <path android:pathData="M0,84h108v24h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="84"
+                android:endX="54"
+                android:endY="108">
+                <item android:offset="0" android:color="#00000000" />
+                <item android:offset="1" android:color="#66000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Top sheen -->
+    <path android:pathData="M0,0h108v34h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="0"
+                android:endX="54"
+                android:endY="34">
+                <item android:offset="0" android:color="#26FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

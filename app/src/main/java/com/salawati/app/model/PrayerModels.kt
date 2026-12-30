@@ -59,8 +59,8 @@ enum class BackgroundTheme(
         id = "islamic_night",
         label = "إسلامي مضيء",
         description = "نقش هندسي هادئ",
-        topColorHex = 0xFF0A1B20,
-        bottomColorHex = 0xFF132D33,
+        topColorHex = 0xFF0B1A38,
+        bottomColorHex = 0xFF060F22,
         hasIslamicPattern = true
     ),
     OCEAN_TEAL(
@@ -115,27 +115,61 @@ data class BackupEntry(
     val data: Map<String, Map<String, String>> = emptyMap(),
     val sunnah: Map<String, Set<String>> = emptyMap(),
     val qadaDone: Map<String, Int> = emptyMap(),
-    val qadaLog: List<String> = emptyList()
+    val qadaLog: List<String> = emptyList(),
+    val dhikrCounts: Map<String, Map<String, Int>> = emptyMap(),
+    val adhkarDone: Map<String, Set<String>> = emptyMap()
 )
 
 data class AppSettings(
-    val accent: String = "#3aa596",
+    val accent: String = "#d9a93f",
     val backgroundTheme: String = BackgroundTheme.ISLAMIC_NIGHT.id,
     val onboardingDone: Boolean = false,
     val userProfile: UserProfile = UserProfile(),
     val qadaDone: Map<String, Int> = emptyMap(),
     val qadaLog: List<String> = emptyList(),
     val lastSave: String = "",
-    val corruptRaw: String = ""
-)
+    val corruptRaw: String = "",
+    // v3: reminders, location, favorites
+    val adhanEnabled: Map<String, Boolean> = emptyMap(),
+    val salawatEnabled: Boolean = false,
+    val salawatIntervalMin: Int = 30,
+    val quietStartHour: Int = 23,
+    val quietEndHour: Int = 6,
+    val adhkarReminderEnabled: Boolean = true,
+    val weeklySummaryEnabled: Boolean = true,
+    val locationLat: Double = 29.6000,
+    val locationLon: Double = 32.3167,
+    val locationName: String = "مصر — العين السخنة",
+    val favoriteAdhkar: Set<String> = emptySet()
+) {
+    fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
+}
 
 data class AppPayload(
     val v: Int = 2,
     val data: Map<String, Map<String, String>> = emptyMap(),
     val sunnah: Map<String, Set<String>> = emptyMap(),
     val settings: AppSettings = AppSettings(),
-    val backups: List<BackupEntry> = emptyList()
+    val backups: List<BackupEntry> = emptyList(),
+    // v3 additions; kept under extra JSON keys so old backups still parse.
+    val dhikrCounts: Map<String, Map<String, Int>> = emptyMap(),
+    val adhkarDone: Map<String, Set<String>> = emptyMap()
 )
+
+enum class DhikrFormula(val id: String, val label: String) {
+    SUBHAN("subhan", "سبحان الله"),
+    HAMD("hamd", "الحمد لله"),
+    TAKBIR("takbir", "الله أكبر"),
+    ISTIGHFAR("istighfar", "أستغفر الله"),
+    SALAWAT("salawat", "الصلاة على النبي ﷺ"),
+    LAILAHA("lailaha", "لا إله إلا الله"),
+    SUBHAN_WABIHAMDIHI("subhan_wabihamdihi", "سبحان الله وبحمده"),
+    HAWQALA("hawqala", "لا حول ولا قوة إلا بالله");
+
+    companion object {
+        fun fromId(id: String?): DhikrFormula? = entries.firstOrNull { it.id == id }
+    }
+}
 
 data class PrayerCounts(
     val jamaa: Int = 0,
