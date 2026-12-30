@@ -511,7 +511,7 @@ private fun BottomNav3D(
                     listOf(Color(0xFF0B1E47), Color(0xFF040B1E))
                 )
             )
-            .border(1.dp, Brush.horizontalGradient(listOf(Color.Transparent, SalawatiColors.Gold.copy(alpha = 0.65f), Color.Transparent)))
+            .border(1.dp, Brush.horizontalGradient(listOf(Color.Transparent, SalawatiColors.Gold.copy(alpha = 0.65f), Color.Transparent)), RoundedCornerShape(0.dp))
             .navigationBarsPadding()
             .height(66.dp)
             .padding(horizontal = 5.dp, vertical = 6.dp),
