@@ -5,6 +5,7 @@ import com.salawati.app.model.AppPayload
 import com.salawati.app.model.AppSettings
 import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.BackupEntry
+import com.salawati.app.model.CustomReminder
 import com.salawati.app.model.UserProfile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -90,6 +91,38 @@ class PrayerStorage(context: Context) {
             st.put("favoriteAdhkar", favArr)
             st.put("profileName", p.settings.profileName)
             st.put("avatarId", p.settings.avatarId)
+            // Prayer settings screen fields (additive; v stays 2).
+            st.put("prayerNotificationsEnabled", p.settings.prayerNotificationsEnabled)
+            st.put("useGpsLocation", p.settings.useGpsLocation)
+            st.put("manualTimesEnabled", p.settings.manualTimesEnabled)
+            val manualObj = JSONObject()
+            p.settings.manualTimes.forEach { (k, v) -> manualObj.put(k, v) }
+            st.put("manualTimes", manualObj)
+            st.put("adhanSoundUri", p.settings.adhanSoundUri)
+            st.put("adhanSoundName", p.settings.adhanSoundName)
+            st.put("adhkarMorningEnabled", p.settings.adhkarMorningEnabled)
+            st.put("adhkarMorningTime", p.settings.adhkarMorningTime)
+            st.put("adhkarEveningEnabled", p.settings.adhkarEveningEnabled)
+            st.put("adhkarEveningTime", p.settings.adhkarEveningTime)
+            st.put("wirdMorningEnabled", p.settings.wirdMorningEnabled)
+            st.put("wirdMorningTime", p.settings.wirdMorningTime)
+            st.put("wirdEveningEnabled", p.settings.wirdEveningEnabled)
+            st.put("wirdEveningTime", p.settings.wirdEveningTime)
+            st.put("kahfEnabled", p.settings.kahfEnabled)
+            st.put("kahfTime", p.settings.kahfTime)
+            val customArr = JSONArray()
+            p.settings.customReminders.forEach { r ->
+                val ro = JSONObject()
+                ro.put("id", r.id)
+                ro.put("title", r.title)
+                ro.put("hour", r.hour)
+                ro.put("minute", r.minute)
+                ro.put("enabled", r.enabled)
+                customArr.put(ro)
+            }
+            st.put("customReminders", customArr)
+            st.put("fontScalePercent", p.settings.fontScalePercent)
+            st.put("statsNotes", p.settings.statsNotes)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -159,7 +192,38 @@ class PrayerStorage(context: Context) {
                             .ifBlank { "مصر — العين السخنة" },
                         favoriteAdhkar = jsonToStringList(stObj.optJSONArray("favoriteAdhkar")).toSet(),
                         profileName = stObj.optString("profileName", ""),
-                        avatarId = stObj.optString("avatarId", "letter").ifBlank { "letter" }
+                        avatarId = stObj.optString("avatarId", "letter").ifBlank { "letter" },
+                        // Prayer settings fields; missing keys (old backups)
+                        // fall back to the model defaults.
+                        prayerNotificationsEnabled = stObj.optBoolean("prayerNotificationsEnabled", true),
+                        useGpsLocation = stObj.optBoolean("useGpsLocation", true),
+                        manualTimesEnabled = stObj.optBoolean("manualTimesEnabled", false),
+                        manualTimes = jsonToStringMap(stObj.optJSONObject("manualTimes")),
+                        adhanSoundUri = stObj.optString("adhanSoundUri", ""),
+                        adhanSoundName = stObj.optString("adhanSoundName", ""),
+                        adhkarMorningEnabled = stObj.optBoolean(
+                            "adhkarMorningEnabled",
+                            stObj.optBoolean("adhkarReminderEnabled", true)
+                        ),
+                        adhkarMorningTime = stObj.optString("adhkarMorningTime", "06:00")
+                            .ifBlank { "06:00" },
+                        adhkarEveningEnabled = stObj.optBoolean(
+                            "adhkarEveningEnabled",
+                            stObj.optBoolean("adhkarReminderEnabled", true)
+                        ),
+                        adhkarEveningTime = stObj.optString("adhkarEveningTime", "17:30")
+                            .ifBlank { "17:30" },
+                        wirdMorningEnabled = stObj.optBoolean("wirdMorningEnabled", false),
+                        wirdMorningTime = stObj.optString("wirdMorningTime", "07:00")
+                            .ifBlank { "07:00" },
+                        wirdEveningEnabled = stObj.optBoolean("wirdEveningEnabled", false),
+                        wirdEveningTime = stObj.optString("wirdEveningTime", "18:30")
+                            .ifBlank { "18:30" },
+                        kahfEnabled = stObj.optBoolean("kahfEnabled", true),
+                        kahfTime = stObj.optString("kahfTime", "09:00").ifBlank { "09:00" },
+                        customReminders = parseCustomReminders(stObj.optJSONArray("customReminders")),
+                        fontScalePercent = stObj.optInt("fontScalePercent", 100).coerceIn(80, 130),
+                        statsNotes = stObj.optString("statsNotes", "")
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))
                     AppPayload(
@@ -292,6 +356,39 @@ class PrayerStorage(context: Context) {
                 result[k] = obj.optBoolean(k, true)
             }
             return result
+        }
+
+        private fun jsonToStringMap(obj: JSONObject?): Map<String, String> {
+            if (obj == null) return emptyMap()
+            val result = mutableMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k, "")
+                if (v.isNotBlank()) result[k] = v
+            }
+            return result
+        }
+
+        private fun parseCustomReminders(arr: JSONArray?): List<CustomReminder> {
+            if (arr == null) return emptyList()
+            val list = mutableListOf<CustomReminder>()
+            for (i in 0 until arr.length()) {
+                val ro = arr.optJSONObject(i) ?: continue
+                val id = ro.optString("id", "")
+                val title = ro.optString("title", "").trim()
+                if (id.isBlank() || title.isBlank()) continue
+                list.add(
+                    CustomReminder(
+                        id = id,
+                        title = title,
+                        hour = ro.optInt("hour", 8).coerceIn(0, 23),
+                        minute = ro.optInt("minute", 0).coerceIn(0, 59),
+                        enabled = ro.optBoolean("enabled", true)
+                    )
+                )
+            }
+            return list
         }
 
         private fun parseBackups(arr: JSONArray?): List<BackupEntry> {

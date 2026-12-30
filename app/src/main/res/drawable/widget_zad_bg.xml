@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zad widget background: royal navy gradient with a gold edge. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="22dp" />
+    <gradient
+        android:angle="270"
+        android:startColor="#24468C"
+        android:centerColor="#142E63"
+        android:endColor="#081A3E" />
+    <stroke
+        android:width="1.5dp"
+        android:color="#D9A93F" />
+    <padding
+        android:left="14dp"
+        android:top="12dp"
+        android:right="14dp"
+        android:bottom="12dp" />
+</shape>

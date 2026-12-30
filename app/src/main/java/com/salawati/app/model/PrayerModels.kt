@@ -120,6 +120,15 @@ data class BackupEntry(
     val adhkarDone: Map<String, Set<String>> = emptyMap()
 )
 
+/** A user-defined daily reminder (Prayer Settings → «تذكيراتك الخاصة»). */
+data class CustomReminder(
+    val id: String,
+    val title: String,
+    val hour: Int,
+    val minute: Int,
+    val enabled: Boolean = true
+)
+
 data class AppSettings(
     val accent: String = "#d9a93f",
     val backgroundTheme: String = BackgroundTheme.ISLAMIC_NIGHT.id,
@@ -143,7 +152,31 @@ data class AppSettings(
     val favoriteAdhkar: Set<String> = emptySet(),
     // v4.1: profile name + chosen avatar (additive; old backups still parse)
     val profileName: String = "",
-    val avatarId: String = "letter"
+    val avatarId: String = "letter",
+    // Prayer settings screen (additive JSON keys; payload v stays 2 and old
+    // backups without these keys parse with the defaults below).
+    val prayerNotificationsEnabled: Boolean = true,
+    val useGpsLocation: Boolean = true,
+    val manualTimesEnabled: Boolean = false,
+    /** prayerId -> "HH:mm" (24h), applied when [manualTimesEnabled]. */
+    val manualTimes: Map<String, String> = emptyMap(),
+    /** Persisted content:// URI of the user's adhan audio; "" = default. */
+    val adhanSoundUri: String = "",
+    val adhanSoundName: String = "",
+    val adhkarMorningEnabled: Boolean = true,
+    val adhkarMorningTime: String = "06:00",
+    val adhkarEveningEnabled: Boolean = true,
+    val adhkarEveningTime: String = "17:30",
+    val wirdMorningEnabled: Boolean = false,
+    val wirdMorningTime: String = "07:00",
+    val wirdEveningEnabled: Boolean = false,
+    val wirdEveningTime: String = "18:30",
+    val kahfEnabled: Boolean = true,
+    val kahfTime: String = "09:00",
+    val customReminders: List<CustomReminder> = emptyList(),
+    /** App font scale, percent (80–130, step 10). Applied by the theme. */
+    val fontScalePercent: Int = 100,
+    val statsNotes: String = ""
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 }

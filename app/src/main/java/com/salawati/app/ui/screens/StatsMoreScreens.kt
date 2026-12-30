@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,10 +44,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.salawati.app.model.DhikrFormula
 import com.salawati.app.model.Prayer
+import com.salawati.app.model.PrayerCounts
+import com.salawati.app.model.PrayerStatus
+import com.salawati.app.model.StatsPeriod
+import com.salawati.app.model.SunnahPrayer
 import com.salawati.app.prayer.PrayerTimes
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
@@ -64,24 +71,36 @@ import com.salawati.app.util.DateUtils
 import java.util.Calendar
 import kotlin.math.roundToInt
 
+private val SUNNAH_IDS: Set<String> = SunnahPrayer.entries.map { it.id }.toSet()
+
 private data class PeriodData(
     val prayed: Int,
     val total: Int,
     val sabahDays: Int,
     val masaaDays: Int,
     val dhikrByFormula: Map<String, Int>,
-    val dhikrTotal: Int
+    val dhikrTotal: Int,
+    val sunnahCount: Int
+)
+
+private data class AllTimeAggregates(
+    val totalLogged: Int,
+    val totalJamaa: Int,
+    val fullJamaaDays: Int,
+    val fajrJamaa: Int
 )
 
 private fun periodData(state: UiState, keys: List<String>): PeriodData {
     var prayed = 0
     var sabah = 0
     var masaa = 0
+    var sunnah = 0
     val byFormula = mutableMapOf<String, Int>()
     keys.forEach { key ->
         prayed += PrayerViewModel.countPrayed(state.data[key])
         if (state.adhkarDone[key]?.contains("morning") == true) sabah++
         if (state.adhkarDone[key]?.contains("evening") == true) masaa++
+        sunnah += state.sunnah[key]?.count { it in SUNNAH_IDS } ?: 0
         state.dhikrCounts[key]?.forEach { (fid, count) ->
             byFormula[fid] = (byFormula[fid] ?: 0) + count
         }
@@ -92,8 +111,64 @@ private fun periodData(state: UiState, keys: List<String>): PeriodData {
         sabahDays = sabah,
         masaaDays = masaa,
         dhikrByFormula = byFormula,
-        dhikrTotal = byFormula.values.sum()
+        dhikrTotal = byFormula.values.sum(),
+        sunnahCount = sunnah
     )
+}
+
+private fun percentOf(count: Int, total: Int): Int =
+    if (total <= 0) 0 else (count * 100f / total).roundToInt()
+
+private fun shortDate(key: String): String {
+    val cal = DateUtils.parseKey(key)
+    return "${cal.get(Calendar.DAY_OF_MONTH)} ${DateUtils.MONTHS_AR[cal.get(Calendar.MONTH)]}"
+}
+
+private fun dayWord(days: Int): String = when (days) {
+    1 -> "يوم"
+    2 -> "يومان"
+    in 3..10 -> "أيام"
+    else -> "يومًا"
+}
+
+private fun sunnahDisplayName(sunnah: SunnahPrayer): String = when (sunnah) {
+    SunnahPrayer.FAJR_SUNNAH -> "سنة الفجر"
+    SunnahPrayer.DUHA -> "الضحى"
+    SunnahPrayer.DHUHR_BEFORE -> "قبلية الظهر"
+    SunnahPrayer.DHUHR_AFTER -> "بعدية الظهر"
+    SunnahPrayer.ASR_BEFORE -> "قبلية العصر"
+    SunnahPrayer.MAGHRIB_AFTER -> "بعدية المغرب"
+    SunnahPrayer.ISHA_AFTER -> "بعدية العشاء"
+    SunnahPrayer.WITR -> "الوتر"
+}
+
+private fun badgeProgress(
+    badgeId: String,
+    aggregates: AllTimeAggregates,
+    bestJamaaStreak: Int,
+    totalSunnah: Int
+): Pair<Int, Int> = when (badgeId) {
+    "first" -> aggregates.totalLogged to 1
+    "full_day" -> aggregates.fullJamaaDays to 1
+    "streak_3" -> bestJamaaStreak to 3
+    "streak_7" -> bestJamaaStreak to 7
+    "sunnah_10" -> totalSunnah to 10
+    "fajr_7" -> aggregates.fajrJamaa to 7
+    "jamaa_50" -> aggregates.totalJamaa to 50
+    "streak_30" -> bestJamaaStreak to 30
+    else -> 0 to 1
+}
+
+private fun badgeIcon(badgeId: String): DrawnKind = when (badgeId) {
+    "first" -> DrawnKind.SUN
+    "full_day" -> DrawnKind.MOSQUE
+    "streak_3" -> DrawnKind.HEART
+    "streak_7" -> DrawnKind.TROPHY
+    "sunnah_10" -> DrawnKind.BEADS
+    "fajr_7" -> DrawnKind.SUN
+    "jamaa_50" -> DrawnKind.MOSQUE
+    "streak_30" -> DrawnKind.MOON
+    else -> DrawnKind.TROPHY
 }
 
 @Composable
@@ -102,11 +177,26 @@ fun StatsV3Screen(
     onEditDay: (String) -> Unit,
     onQadaTap: (Prayer) -> Unit,
     onQadaUndo: () -> Unit,
-    onSetWeeklySummary: (Boolean) -> Unit
+    onSetWeeklySummary: (Boolean) -> Unit,
+    onSaveNotes: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var monthly by remember { mutableStateOf(false) }
     val today = state.todayKey
+    var period by remember { mutableStateOf(state.statsPeriod) }
+    var notesText by remember(state.settings.statsNotes) {
+        mutableStateOf(state.settings.statsNotes)
+    }
+    var notesJustSaved by remember { mutableStateOf(false) }
+
+    val stats = remember(state.data, today, period) {
+        PrayerViewModel.computeStats(state.data, today, period)
+    }
+    val periodKeys = remember(today, stats.daysCount) {
+        (stats.daysCount - 1 downTo 0).map { DateUtils.addDaysToKey(today, -it) }
+    }
+    val selectedPeriodData = remember(
+        state.data, state.sunnah, state.dhikrCounts, state.adhkarDone, periodKeys
+    ) { periodData(state, periodKeys) }
 
     val weekKeys = remember(today) {
         (6 downTo 0).map { DateUtils.addDaysToKey(today, -it) }
@@ -114,102 +204,565 @@ fun StatsV3Screen(
     val prevWeekKeys = remember(today) {
         (13 downTo 7).map { DateUtils.addDaysToKey(today, -it) }
     }
-    val monthKeys = remember(today) {
-        val cal = DateUtils.parseKey(today)
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-        (0 until day).map { DateUtils.addDaysToKey(today, -it) }.reversed()
+    val weekData = remember(
+        state.data, state.sunnah, state.dhikrCounts, state.adhkarDone, weekKeys
+    ) { periodData(state, weekKeys) }
+    val prevWeekData = remember(state.data, prevWeekKeys) {
+        periodData(state, prevWeekKeys)
     }
-    val keys = if (monthly) monthKeys else weekKeys
-    val data = remember(state.data, state.dhikrCounts, state.adhkarDone, keys) {
-        periodData(state, keys)
+    val weekStats = remember(state.data, today) {
+        PrayerViewModel.computeStats(state.data, today, StatsPeriod.WEEK)
     }
-    val week = remember(state.data, state.dhikrCounts, state.adhkarDone, weekKeys) {
-        periodData(state, weekKeys)
+    val streaks = remember(state.data, today) {
+        PrayerViewModel.computeStreaks(state.data, today)
     }
-    val prevWeek = remember(state.data, prevWeekKeys) { periodData(state, prevWeekKeys) }
-    val streak = remember(state.data, today) { PrayerViewModel.prayedStreak(state.data, today) }
+    val completeStreak = remember(state.data, today) {
+        PrayerViewModel.prayedStreak(state.data, today)
+    }
     val rewards = remember(state.data, state.sunnah, today) {
         PrayerViewModel.computeRewards(state.data, state.sunnah, today)
     }
     val qada = remember(state.data, state.settings.qadaDone) {
         PrayerViewModel.computeQada(state.data, state.settings)
     }
-    val percent = if (data.total > 0) (data.prayed * 100 / data.total) else 0
-    val weekPercent = if (week.total > 0) (week.prayed * 100 / week.total) else 0
-    val prevPercent = if (prevWeek.total > 0) (prevWeek.prayed * 100 / prevWeek.total) else 0
-    val diff = weekPercent - prevPercent
-    val name = state.settings.userProfile.displayName.trim()
-        .substringBefore(" ").ifBlank { "علاء" }
+    val aggregates = remember(state.data) {
+        var totalLogged = 0
+        var totalJamaa = 0
+        var fullJamaaDays = 0
+        var fajrJamaa = 0
+        state.data.values.forEach { day ->
+            totalLogged += PrayerViewModel.countDone(day)
+            if (Prayer.entries.all { day[it.id] == PrayerStatus.JAMAA.id }) fullJamaaDays++
+            if (day[Prayer.FAJR.id] == PrayerStatus.JAMAA.id) fajrJamaa++
+            totalJamaa += Prayer.entries.count { day[it.id] == PrayerStatus.JAMAA.id }
+        }
+        AllTimeAggregates(totalLogged, totalJamaa, fullJamaaDays, fajrJamaa)
+    }
+    val sunnahCounts = remember(state.sunnah, periodKeys) {
+        SunnahPrayer.entries.associate { sunnah ->
+            sunnah.id to periodKeys.count { key ->
+                state.sunnah[key]?.contains(sunnah.id) == true
+            }
+        }
+    }
+
+    val weekPercent = percentOf(weekData.prayed, weekData.total)
+    val prevWeekPercent = percentOf(prevWeekData.prayed, prevWeekData.total)
+    val weekDiff = weekPercent - prevWeekPercent
+    val weekCompleteDays = weekKeys.count {
+        PrayerViewModel.countPrayed(state.data[it]) == 5
+    }
+    val bestWeekPrayer = Prayer.entries.maxByOrNull { prayer ->
+        val counts = weekStats.perPrayer[prayer.id] ?: PrayerCounts()
+        counts.jamaa + counts.alone
+    }
+    val bestWeekCount = bestWeekPrayer?.let { prayer ->
+        val counts = weekStats.perPrayer[prayer.id] ?: PrayerCounts()
+        counts.jamaa + counts.alone
+    } ?: 0
+    val mostMissedWeekPrayer = Prayer.entries.maxByOrNull { prayer ->
+        weekStats.perPrayer[prayer.id]?.missed ?: 0
+    }
+    val mostMissedWeekCount = mostMissedWeekPrayer?.let {
+        weekStats.perPrayer[it.id]?.missed ?: 0
+    } ?: 0
+    val mostMissedPeriodCount = Prayer.entries.maxOfOrNull { prayer ->
+        stats.perPrayer[prayer.id]?.missed ?: 0
+    } ?: 0
+    val mostMissedPeriodNames = Prayer.entries
+        .filter { (stats.perPrayer[it.id]?.missed ?: 0) == mostMissedPeriodCount }
+        .joinToString("، ") { it.arabicName }
+
+    val rawName = state.settings.profileName.trim()
+        .ifBlank { state.settings.userProfile.displayName.trim() }
+    val firstName = rawName.substringBefore(" ")
+
+    val periodRangeText = when (period) {
+        StatsPeriod.WEEK -> "آخر ٧ أيام · ${shortDate(periodKeys.first())} إلى ${shortDate(today)}"
+        StatsPeriod.MONTH -> "آخر ٣٠ يومًا · ${shortDate(periodKeys.first())} إلى ${shortDate(today)}"
+        StatsPeriod.YEAR -> "آخر ٣٦٥ يومًا · ${shortDate(periodKeys.first())} إلى ${shortDate(today)}"
+        StatsPeriod.ALL ->
+            "من أول يوم مسجل حتى اليوم · ${stats.daysCount} ${dayWord(stats.daysCount)}"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 15.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        ScreenHeader3D("إحصائياتي", "سجل الصلاة والأذكار")
+        ScreenHeader3D("سجل الصلاة والإحصائيات", "تقويمك وصلاتك وأذكارك في مكان واحد")
 
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Chip3D(text = "هذا الأسبوع", selected = !monthly) { monthly = false }
-            Chip3D(text = "هذا الشهر", selected = monthly) { monthly = true }
+        /* ------------------------- Monthly calendar ------------------------- */
+        val todayCal = DateUtils.parseKey(today)
+        val daysInMonth = todayCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val firstOfMonthKey =
+            DateUtils.addDaysToKey(today, -(todayCal.get(Calendar.DAY_OF_MONTH) - 1))
+        val firstWeekdayOffset =
+            DateUtils.parseKey(firstOfMonthKey).get(Calendar.DAY_OF_WEEK) - 1
+        val calendarCells: List<String?> =
+            List(firstWeekdayOffset) { null } +
+                (0 until daysInMonth).map { DateUtils.addDaysToKey(firstOfMonthKey, it) }
+        val paddedCalendarCells = calendarCells +
+            List((7 - calendarCells.size % 7) % 7) { null }
+
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "${DateUtils.MONTHS_AR[todayCal.get(Calendar.MONTH)]} " +
+                        "${todayCal.get(Calendar.YEAR)}",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+                Text(
+                    "دوس على أي يوم لتعديله",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary
+                )
+            }
+            Spacer(modifier = Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                listOf("أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت")
+                    .forEach { dayName ->
+                        Text(
+                            dayName,
+                            modifier = Modifier.weight(1f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SalawatiColors.TextDim,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            paddedCalendarCells.chunked(7).forEach { rowCells ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    rowCells.forEach { key ->
+                        if (key == null) {
+                            Spacer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(0.95f)
+                            )
+                        } else {
+                            val dayMap = state.data[key]
+                            val prayedCount = PrayerViewModel.countPrayed(dayMap)
+                            val jamaaCount = Prayer.entries.count {
+                                dayMap?.get(it.id) == PrayerStatus.JAMAA.id
+                            }
+                            val missedCount = Prayer.entries.count {
+                                dayMap?.get(it.id) == PrayerStatus.MISSED.id
+                            }
+                            val isFuture = key > today
+                            val isToday = key == today
+                            val cellBg = when {
+                                isFuture -> Color(0xFF0B1834)
+                                prayedCount == 5 && jamaaCount == 5 ->
+                                    SalawatiColors.Jamaa.copy(alpha = 0.38f)
+                                prayedCount == 5 ->
+                                    SalawatiColors.GoldDeep.copy(alpha = 0.42f)
+                                missedCount > 0 && prayedCount == 0 ->
+                                    SalawatiColors.Missed.copy(alpha = 0.34f)
+                                missedCount > 0 ->
+                                    SalawatiColors.Missed.copy(alpha = 0.22f)
+                                prayedCount >= 3 ->
+                                    SalawatiColors.GlowBlue.copy(alpha = 0.30f)
+                                prayedCount > 0 ->
+                                    SalawatiColors.GlowBlue.copy(alpha = 0.18f)
+                                else -> Color(0xFF16264A)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(0.95f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(cellBg)
+                                    .border(
+                                        if (isToday) 1.6.dp else 0.8.dp,
+                                        if (isToday) SalawatiColors.Gold
+                                        else Color.White.copy(alpha = 0.09f),
+                                        RoundedCornerShape(9.dp)
+                                    )
+                                    .clickable(enabled = !isFuture) { onEditDay(key) }
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        "${DateUtils.dayNumber(key)}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = when {
+                                            isFuture -> SalawatiColors.TextDim
+                                            prayedCount == 5 -> SalawatiColors.GoldLight
+                                            else -> SalawatiColors.TextPrimary
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Prayer.entries.forEach { prayer ->
+                                            val status = PrayerStatus.fromId(
+                                                dayMap?.get(prayer.id)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (status == PrayerStatus.NONE) {
+                                                            Color(0xFF3D5A94)
+                                                        } else {
+                                                            SalawatiColors.statusColor(status)
+                                                        }
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                LegendItem(PrayerStatus.JAMAA, "جماعة")
+                LegendItem(PrayerStatus.ALONE, "منفرد")
+                LegendItem(PrayerStatus.MISSED, "فائتة")
+                LegendItem(PrayerStatus.NONE, "غير مسجلة")
+            }
+            Text(
+                "النقط الخمس داخل كل يوم هي الصلوات الخمس بألوان حالاتها، " +
+                    "وخلفية اليوم توضح اكتماله.",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = SalawatiColors.TextSecondary
+            )
         }
-        Spacer(modifier = Modifier.height(13.dp))
 
-        // Weekly summary gold card
+        Spacer(modifier = Modifier.height(10.dp))
+
+        /* ------------------------- Period selector ------------------------- */
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.Black.copy(alpha = 0.28f))
+                .border(1.dp, Color(0xFF3D5A94), RoundedCornerShape(999.dp))
+                .padding(4.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StatsPeriod.entries.forEach { item ->
+                    val selected = period == item
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(0xFFFFEEB0),
+                                            SalawatiColors.Gold,
+                                            SalawatiColors.GoldDeep
+                                        )
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Transparent)
+                                    )
+                                }
+                            )
+                            .clickable { period = item }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            item.label,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (selected) Color(0xFF2A1E03)
+                            else SalawatiColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            periodRangeText,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = SalawatiColors.TextSecondary
+        )
+
+        /* ------------------------- Status summary ------------------------- */
+        CompactSectionTitle("ملخص الحالة")
+        listOf(
+            PrayerStatus.JAMAA to "في جماعة",
+            PrayerStatus.ALONE to "بمفردك",
+            PrayerStatus.MISSED to "فائتة",
+            PrayerStatus.NONE to "غير مسجلة"
+        ).chunked(2).forEach { rowItems ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowItems.forEach { (status, label) ->
+                    val count = stats.totals.get(status)
+                    val color = SalawatiColors.statusColor(status)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(color.copy(alpha = 0.13f))
+                            .border(
+                                1.dp,
+                                color.copy(alpha = 0.45f),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .padding(horizontal = 11.dp, vertical = 9.dp)
+                    ) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(color)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SalawatiColors.TextPrimary
+                                )
+                            }
+                            Text(
+                                "${percentOf(count, stats.totalPrayers)}٪",
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Black,
+                                color = SalawatiColors.statusTextColor(status)
+                            )
+                            Text(
+                                "$count صلاة",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SalawatiColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        /* ----------------------------- Streaks ----------------------------- */
+        CompactSectionTitle("الأيام المتتالية")
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatBox(
+                    value = "${streaks.current}",
+                    label = "السلسلة الحالية",
+                    modifier = Modifier.weight(1f)
+                )
+                StatBox(
+                    value = "${streaks.best}",
+                    label = "أطول سلسلة",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(9.dp))
+            Text(
+                "تُحسب السلسلة هنا بالأيام المتتالية التي صليت فيها الصلوات الخمس " +
+                    "كلها في جماعة، وإذا لم يكتمل اليوم بعد تُحسب حتى أمس.",
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = SalawatiColors.TextSecondary
+            )
+            Text(
+                "سلسلة اكتمال الصلوات الخمس الحالية (جماعة أو منفردًا): " +
+                    "$completeStreak ${dayWord(completeStreak)}.",
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = SalawatiColors.Gold
+            )
+        }
+
+        /* --------------------------- Weekly report -------------------------- */
+        CompactSectionTitle("تقرير الأسبوع")
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "آخر ٧ أيام",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+                Text(
+                    "${shortDate(weekKeys.first())} إلى ${shortDate(today)}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary
+                )
+            }
+            Spacer(modifier = Modifier.height(9.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatBox(
+                    value = "${weekData.prayed}/٣٥",
+                    label = "صلوات مؤداة",
+                    modifier = Modifier.weight(1f)
+                )
+                StatBox(
+                    value = "$weekPercent٪",
+                    label = "نسبة الالتزام",
+                    modifier = Modifier.weight(1f)
+                )
+                StatBox(
+                    value = "$weekCompleteDays/٧",
+                    label = "أيام مكتملة",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(9.dp))
+            Text(
+                when {
+                    weekDiff > 0 ->
+                        "▲ تقدمت $weekDiff نقطة مئوية عن الأسبوع السابق " +
+                            "(${prevWeekData.prayed}/٣٥ · $prevWeekPercent٪)."
+                    weekDiff < 0 ->
+                        "▼ أقل بـ${-weekDiff} نقطة مئوية من الأسبوع السابق " +
+                            "(${prevWeekData.prayed}/٣٥ · $prevWeekPercent٪)، " +
+                            "والأسبوع الجديد فرصة للتعويض."
+                    else ->
+                        "نفس نسبة الأسبوع السابق (${prevWeekData.prayed}/٣٥ · " +
+                            "$prevWeekPercent٪)، واصل على الثبات."
+                },
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = when {
+                    weekDiff > 0 -> SalawatiColors.JamaaText
+                    weekDiff < 0 -> SalawatiColors.MissedText
+                    else -> SalawatiColors.TextSecondary
+                }
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            InfoRow(
+                label = "أفضل صلاة هذا الأسبوع",
+                value = if (bestWeekCount > 0 && bestWeekPrayer != null) {
+                    "${bestWeekPrayer.arabicName} · $bestWeekCount/٧"
+                } else {
+                    "لم تُسجل صلاة بعد"
+                }
+            )
+            InfoRow(
+                label = "أكثر صلاة فائتة",
+                value = if (mostMissedWeekCount > 0 && mostMissedWeekPrayer != null) {
+                    "${mostMissedWeekPrayer.arabicName} · $mostMissedWeekCount مرات"
+                } else {
+                    "لا توجد فائتة مسجلة"
+                }
+            )
+            InfoRow(
+                label = "السنن والرواتب المؤداة",
+                value = "${weekData.sunnahCount} من ${7 * SunnahPrayer.entries.size}"
+            )
+            Spacer(modifier = Modifier.height(7.dp))
+            Text(
+                when {
+                    weekPercent >= 90 -> "أسبوع قوي ما شاء الله، حافظ على هذا الثبات."
+                    weekPercent >= 60 -> "أنت قريب، وكل صلاة إضافية ترفع أسبوعك."
+                    weekData.prayed > 0 ->
+                        "كل أسبوع فرصة جديدة؛ ابدأ بصلاة واحدة ثابتة ثم زد عليها."
+                    else -> "ابدأ بتسجيل أول صلاة، وستظهر هنا صورة أسبوعك."
+                },
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = SalawatiColors.Gold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        /* --------------------- Golden weekly summary ---------------------- */
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.verticalGradient(
                         listOf(Color(0xFFF7E3A1), Color(0xFFE8C766), Color(0xFFD9A93F))
                     )
                 )
-                .border(1.dp, Color(0xFFFFE9A8), RoundedCornerShape(24.dp))
-                .padding(16.dp)
+                .border(1.dp, Color(0xFFFFE9A8), RoundedCornerShape(20.dp))
+                .padding(13.dp)
         ) {
             Column {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFF10295E))
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
                 ) {
                     Text(
                         "ملخص الأسبوع",
                         color = Color(0xFFF7E3A1),
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(7.dp))
                 Text(
-                    "أسبوعك يا $name",
+                    if (firstName.isBlank()) "أسبوعك في زاد" else "أسبوعك يا $firstName",
                     color = Color(0xFF231A04),
-                    fontSize = 22.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Black
                 )
-                SummaryLine("الصلوات", "${week.prayed} من ٣٥ · $weekPercent٪")
-                SummaryLine("أذكار الصباح", "${week.sabahDays} من ٧ أيام")
-                SummaryLine("أذكار المساء", "${week.masaaDays} من ٧ أيام")
-                SummaryLine("مجموع الأذكار", "${week.dhikrTotal} ذكرًا")
+                SummaryLine("الصلوات", "${weekData.prayed} من ٣٥ · $weekPercent٪")
+                SummaryLine("أذكار الصباح", "${weekData.sabahDays} من ٧ أيام")
+                SummaryLine("أذكار المساء", "${weekData.masaaDays} من ٧ أيام")
+                SummaryLine("مجموع الأذكار", "${weekData.dhikrTotal} ذكرًا")
                 SummaryLine(
                     "مقارنة بالأسبوع اللي فات",
                     when {
-                        diff > 0 -> "▲ $diff٪ تحسّن"
-                        diff < 0 -> "▼ ${-diff}٪، الأسبوع الجاي أحسن بإذن الله"
+                        weekDiff > 0 -> "▲ $weekDiff نقطة تحسّن"
+                        weekDiff < 0 -> "▼ ${-weekDiff} نقطة، الأسبوع الجاي أحسن بإذن الله"
                         else -> "نفس المستوى، واصل"
                     }
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 GoldButton3D(text = "مشاركة الملخص") {
                     val text = buildString {
                         appendLine("ملخص أسبوعي في تطبيق زاد")
-                        appendLine("الصلوات: ${week.prayed} من 35 ($weekPercent٪)")
-                        appendLine("أذكار الصباح: ${week.sabahDays} من 7 أيام")
-                        appendLine("أذكار المساء: ${week.masaaDays} من 7 أيام")
-                        appendLine("مجموع الأذكار والتسبيح: ${week.dhikrTotal} ذكراً")
-                        append("سلسلة الأيام: $streak")
+                        appendLine("الصلوات: ${weekData.prayed} من 35 ($weekPercent٪)")
+                        appendLine("أذكار الصباح: ${weekData.sabahDays} من 7 أيام")
+                        appendLine("أذكار المساء: ${weekData.masaaDays} من 7 أيام")
+                        appendLine("مجموع الأذكار والتسبيح: ${weekData.dhikrTotal} ذكراً")
+                        append(
+                            "سلسلة أيام الجماعة الكاملة الحالية: ${streaks.current}"
+                        )
                     }
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -222,269 +775,521 @@ fun StatsV3Screen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(13.dp))
 
-        Card3D {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                StatCell("$percent٪", "التزام الصلاة", Modifier.weight(1f))
-                StatCell("$streak", "سلسلة الأيام", Modifier.weight(1f))
-                StatCell("${qada.total}", "صلوات قضاء", Modifier.weight(1f))
-            }
-        }
-
-        SectionTitle3D("سجل الصلاة")
-        Card3D {
-            if (!monthly) {
-                weekKeys.forEach { key ->
-                    val prayedCount = PrayerViewModel.countPrayed(state.data[key])
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onEditDay(key) }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            DateUtils.dayNameShort(key),
-                            modifier = Modifier.width(72.dp),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = SalawatiColors.TextPrimary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Prayer.entries.forEach { prayer ->
-                                val st = state.data[key]?.get(prayer.id)
-                                val on = st == "jamaa" || st == "alone"
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (on) Brush.radialGradient(
-                                                listOf(Color(0xFFFFF0B3), SalawatiColors.GoldDeep)
-                                            ) else Brush.radialGradient(
-                                                listOf(Color(0xFF26365C), Color(0xFF16264A))
-                                            )
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (on) Color(0xFFFFE9A8) else Color(0xFF41598C),
-                                            CircleShape
-                                        )
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            "$prayedCount/٥",
-                            color = SalawatiColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                Text(
-                    "كل نقطة دهبية صلاة اتعلّم عليها. دوس على أي يوم عشان تعدّل سجله.",
-                    color = SalawatiColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            } else {
-                val cal = DateUtils.parseKey(today)
-                val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-                val firstKey = DateUtils.addDaysToKey(today, -(cal.get(Calendar.DAY_OF_MONTH) - 1))
-                val allKeys = (0 until daysInMonth).map { DateUtils.addDaysToKey(firstKey, it) }
-                allKeys.chunked(7).forEach { rowKeys ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        rowKeys.forEach { key ->
-                            val isFuture = key > today
-                            val count = PrayerViewModel.countPrayed(state.data[key])
-                            val bg = when {
-                                isFuture -> Color(0xFF101E3C)
-                                count == 5 -> Color(0xFF8A6D1F)
-                                count >= 3 -> Color(0xFF223A6E)
-                                count > 0 -> Color(0xFF1A2C52)
-                                else -> Color(0xFF16264A)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(bg)
-                                    .clickable(enabled = !isFuture) { onEditDay(key) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        "${DateUtils.dayNumber(key)}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isFuture) {
-                                            SalawatiColors.TextDim
-                                        } else SalawatiColors.TextPrimary
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                when {
-                                                    count == 5 -> Color(0xFFF6DD8F)
-                                                    count > 0 -> SalawatiColors.GlowBlueLight
-                                                    else -> Color(0xFF41598C)
-                                                }
-                                            )
-                                    )
-                                }
-                            }
-                        }
-                        repeat(7 - rowKeys.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                Text(
-                    "اليوم الدهبي صلواته كاملة، والأزرق ناقصه صلاة أو اتنين. دوس على أي يوم لعرضه وتعديله.",
-                    color = SalawatiColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        SectionTitle3D("إحصائيات الأذكار والتسبيح")
-        Card3D {
-            val maxCount = (data.dhikrByFormula.values.maxOrNull() ?: 1).coerceAtLeast(1)
-            DhikrFormula.entries.forEach { formula ->
-                val count = data.dhikrByFormula[formula.id] ?: 0
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        formula.label,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = SalawatiColors.TextPrimary
-                    )
-                    Text(
-                        "$count مرة",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Black,
-                        color = SalawatiColors.Gold
-                    )
-                }
-                Spacer(modifier = Modifier.height(5.dp))
-                ProgressBar3D(progress = count.toFloat() / maxCount)
-                Spacer(modifier = Modifier.height(11.dp))
-            }
-            Text(
-                "المجموع: ${data.dhikrTotal} ذكرًا ${if (monthly) "هذا الشهر" else "هذا الأسبوع"}",
-                color = SalawatiColors.Gold,
-                fontWeight = FontWeight.Black
-            )
-        }
-
-        SectionTitle3D("النقاط والشارات والقضاء")
-        Card3D {
+        /* ------------------------------ Badges ------------------------------ */
+        CompactSectionTitle(
+            "الأوسمة والإنجازات",
+            "حصلت على ${rewards.unlockedCount} من ${rewards.badges.size} أوسمة"
+        )
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "${rewards.xp} نقطة · المستوى ${rewards.level}",
-                        fontSize = 17.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Black,
                         color = SalawatiColors.TextPrimary
                     )
                     Text(
-                        rewards.rankTitle,
-                        fontSize = 12.sp,
+                        "${rewards.rankTitle} · المستوى التالي عند " +
+                            "${rewards.nextLevelXp} نقطة",
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = SalawatiColors.TextSecondary
                     )
                 }
-                MedallionIcon(DrawnKind.TROPHY, size = 52.dp, iconSize = 36.dp)
+                MedallionIcon(DrawnKind.TROPHY, size = 44.dp, iconSize = 30.dp)
             }
-            Spacer(modifier = Modifier.height(9.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             ProgressBar3D(progress = rewards.progressToNext)
-            Spacer(modifier = Modifier.height(12.dp))
-            rewards.badges.chunked(2).forEach { rowBadges ->
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    rowBadges.forEach { badge ->
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        rewards.badges.chunked(3).forEach { rowBadges ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowBadges.forEach { badge ->
+                    val (current, target) = badgeProgress(
+                        badgeId = badge.id,
+                        aggregates = aggregates,
+                        bestJamaaStreak = streaks.best,
+                        totalSunnah = rewards.totalSunnah
+                    )
+                    val shownCurrent = current.coerceAtMost(target)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(126.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (badge.unlocked) {
+                                    SalawatiColors.Gold.copy(alpha = 0.15f)
+                                } else {
+                                    Color.White.copy(alpha = 0.045f)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (badge.unlocked) {
+                                    SalawatiColors.Gold.copy(alpha = 0.72f)
+                                } else {
+                                    Color.White.copy(alpha = 0.11f)
+                                },
+                                RoundedCornerShape(16.dp)
+                            )
+                            .padding(horizontal = 7.dp, vertical = 8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            MedallionIcon(
+                                badgeIcon(badge.id),
+                                size = 36.dp,
+                                iconSize = 25.dp
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                badge.title,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (badge.unlocked) {
+                                    SalawatiColors.Gold
+                                } else {
+                                    SalawatiColors.TextPrimary
+                                },
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                badge.description,
+                                fontSize = 9.5.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SalawatiColors.TextSecondary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                "$shownCurrent/$target" +
+                                    if (badge.unlocked) " · تم" else "",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (badge.unlocked) {
+                                    SalawatiColors.Gold
+                                } else {
+                                    SalawatiColors.TextSecondary
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            MiniProgress(
+                                progress = if (target > 0) {
+                                    shownCurrent.toFloat() / target
+                                } else {
+                                    0f
+                                },
+                                color = if (badge.unlocked) {
+                                    SalawatiColors.Gold
+                                } else {
+                                    SalawatiColors.GlowBlueLight
+                                }
+                            )
+                        }
+                    }
+                }
+                repeat(3 - rowBadges.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        /* ------------------------- Most missed prayer ------------------------ */
+        CompactSectionTitle("أكثر صلاة تفوتك")
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            if (mostMissedPeriodCount == 0) {
+                Text(
+                    "لا توجد صلاة فائتة مسجلة في الفترة المختارة.",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = SalawatiColors.JamaaText
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            mostMissedPeriodNames,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Black,
+                            color = SalawatiColors.MissedText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "أكثر صلاة فائتة في الفترة المختارة",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.TextSecondary
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "$mostMissedPeriodCount",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Black,
+                            color = SalawatiColors.Gold
+                        )
+                        Text(
+                            "مرة فوات",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        /* -------------------------------- Qada ------------------------------- */
+        CompactSectionTitle("الفوائت المطلوب قضاؤها")
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "إجمالي ما تبقى للقضاء",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = SalawatiColors.TextPrimary
+                    )
+                    Text(
+                        "دوس على الصلاة بعد قضائها لتسجيلها",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                }
+                Text(
+                    "${qada.total}",
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.Gold
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Prayer.entries.chunked(3).forEach { rowPrayers ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowPrayers.forEach { prayer ->
+                        val remaining = qada.remainingByPrayer[prayer.id] ?: 0
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(15.dp))
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (badge.unlocked) {
-                                        SalawatiColors.Gold.copy(alpha = 0.16f)
-                                    } else Color.White.copy(alpha = 0.05f)
+                                    if (remaining > 0) {
+                                        SalawatiColors.Missed.copy(alpha = 0.16f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.045f)
+                                    }
                                 )
                                 .border(
                                     1.dp,
-                                    if (badge.unlocked) SalawatiColors.Gold.copy(alpha = 0.7f)
-                                    else Color.White.copy(alpha = 0.12f),
-                                    RoundedCornerShape(15.dp)
+                                    if (remaining > 0) {
+                                        SalawatiColors.Missed.copy(alpha = 0.55f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.11f)
+                                    },
+                                    RoundedCornerShape(14.dp)
                                 )
-                                .padding(10.dp)
+                                .clickable { onQadaTap(prayer) }
+                                .padding(horizontal = 6.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    (if (badge.unlocked) "♛ " else "🔒 ") + badge.title,
-                                    fontSize = 13.sp,
+                                    prayer.arabicName,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (badge.unlocked) {
-                                        SalawatiColors.Gold
-                                    } else SalawatiColors.TextSecondary
+                                    color = SalawatiColors.TextPrimary
                                 )
                                 Text(
-                                    badge.description,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SalawatiColors.TextSecondary
+                                    "$remaining",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (remaining > 0) {
+                                        SalawatiColors.MissedText
+                                    } else {
+                                        SalawatiColors.TextDim
+                                    }
                                 )
                             }
                         }
                     }
-                    if (rowBadges.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    repeat(3 - rowPrayers.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
-                Spacer(modifier = Modifier.height(9.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "عدّاد القضاء — دوس على الصلاة بعد قضائها",
-                fontWeight = FontWeight.ExtraBold,
-                color = SalawatiColors.TextPrimary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Prayer.entries.forEach { prayer ->
-                    val remaining = qada.remainingByPrayer[prayer.id] ?: 0
-                    Chip3D(
-                        text = "${prayer.arabicName} $remaining",
-                        selected = remaining > 0
-                    ) { onQadaTap(prayer) }
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 "تراجع عن آخر قضاء",
-                color = SalawatiColors.Gold,
+                color = if (state.settings.qadaLog.isEmpty()) {
+                    SalawatiColors.TextDim
+                } else {
+                    SalawatiColors.Gold
+                },
+                fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.clickable { onQadaUndo() }
             )
         }
 
-        Spacer(modifier = Modifier.height(13.dp))
-        Card3D {
+        /* --------------------------- Sunnah prayers -------------------------- */
+        CompactSectionTitle(
+            "السنن والرواتب",
+            "نسبة كل سنة في الفترة المختارة"
+        )
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            SunnahPrayer.entries.forEach { sunnah ->
+                val count = sunnahCounts[sunnah.id] ?: 0
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        sunnahDisplayName(sunnah),
+                        modifier = Modifier.width(92.dp),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = SalawatiColors.TextPrimary,
+                        maxLines = 1
+                    )
+                    MiniProgress(
+                        progress = if (stats.daysCount > 0) {
+                            count.toFloat() / stats.daysCount
+                        } else {
+                            0f
+                        },
+                        color = SalawatiColors.Gold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        "$count/${stats.daysCount}",
+                        modifier = Modifier.width(48.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        "${percentOf(count, stats.daysCount)}٪",
+                        modifier = Modifier.width(40.dp),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.Gold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "إجمالي السنن المؤداة في الفترة: ${selectedPeriodData.sunnahCount}",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black,
+                color = SalawatiColors.Gold
+            )
+        }
+
+        /* -------------------------- Per-prayer summary ----------------------- */
+        CompactSectionTitle("ملخص كل صلاة")
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            Prayer.entries.forEachIndexed { index, prayer ->
+                val counts = stats.perPrayer[prayer.id] ?: PrayerCounts()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DrawnIcon(
+                            kind = when (prayer) {
+                                Prayer.MAGHRIB, Prayer.ISHA -> DrawnKind.MOON
+                                else -> DrawnKind.SUN
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text(
+                            prayer.arabicName,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            color = SalawatiColors.TextPrimary
+                        )
+                    }
+                    Text(
+                        "${counts.jamaa + counts.alone}/${stats.daysCount} مؤداة",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                SegmentedPrayerBar(counts = counts, total = stats.daysCount)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    PrayerStatus.entries.forEach { status ->
+                        val label = when (status) {
+                            PrayerStatus.JAMAA -> "جماعة"
+                            PrayerStatus.ALONE -> "منفرد"
+                            PrayerStatus.MISSED -> "فائتة"
+                            PrayerStatus.NONE -> "غير مسجلة"
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(SalawatiColors.statusColor(status))
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                "$label ${percentOf(counts.get(status), stats.daysCount)}٪",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SalawatiColors.statusTextColor(status),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                if (index < Prayer.entries.lastIndex) {
+                    Spacer(modifier = Modifier.height(13.dp))
+                }
+            }
+        }
+
+        /* ------------------------- Adhkar statistics ------------------------- */
+        CompactSectionTitle(
+            "إحصائيات الأذكار والتسبيح",
+            "حسب الفترة المختارة"
+        )
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatBox(
+                    value = "${selectedPeriodData.sabahDays}/${stats.daysCount}",
+                    label = "أيام أذكار الصباح",
+                    modifier = Modifier.weight(1f)
+                )
+                StatBox(
+                    value = "${selectedPeriodData.masaaDays}/${stats.daysCount}",
+                    label = "أيام أذكار المساء",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(11.dp))
+            val maxDhikrCount =
+                (selectedPeriodData.dhikrByFormula.values.maxOrNull() ?: 1).coerceAtLeast(1)
+            DhikrFormula.entries.forEach { formula ->
+                val count = selectedPeriodData.dhikrByFormula[formula.id] ?: 0
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        formula.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = SalawatiColors.TextPrimary
+                    )
+                    Text(
+                        "$count مرة",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.Gold
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                MiniProgress(
+                    progress = count.toFloat() / maxDhikrCount,
+                    color = SalawatiColors.GlowBlueLight
+                )
+                Spacer(modifier = Modifier.height(9.dp))
+            }
+            Text(
+                "المجموع في الفترة: ${selectedPeriodData.dhikrTotal} ذكرًا",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Black,
+                color = SalawatiColors.Gold
+            )
+        }
+
+        /* -------------------------------- Notes ------------------------------ */
+        CompactSectionTitle("ملاحظاتي")
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+            OutlinedTextField(
+                value = notesText,
+                onValueChange = {
+                    notesText = it
+                    notesJustSaved = false
+                },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 3,
+                maxLines = 6,
+                placeholder = {
+                    Text(
+                        "اكتب ملاحظة عن صلاتك أو هدفك القادم...",
+                        color = SalawatiColors.TextDim,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                shape = RoundedCornerShape(15.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = SalawatiColors.TextPrimary,
+                    unfocusedTextColor = SalawatiColors.TextPrimary,
+                    focusedBorderColor = SalawatiColors.Gold,
+                    unfocusedBorderColor = Color(0xFF3D5A94),
+                    cursorColor = SalawatiColors.Gold,
+                    focusedContainerColor = Color.Black.copy(alpha = 0.25f),
+                    unfocusedContainerColor = Color.Black.copy(alpha = 0.25f)
+                )
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            GoldButton3D(
+                text = if (notesJustSaved && notesText == state.settings.statsNotes) {
+                    "تم حفظ الملاحظات ✓"
+                } else {
+                    "حفظ الملاحظات"
+                }
+            ) {
+                onSaveNotes(notesText)
+                notesJustSaved = true
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Card3D(corner = 20.dp, contentPadding = 12.dp) {
             ToggleRow3D(
                 title = "الملخص الأسبوعي",
                 subtitle = "يوصلك إشعار كل جمعة بعد العشاء بملخص صلاتك وأذكارك",
@@ -497,23 +1302,183 @@ fun StatsV3Screen(
 }
 
 @Composable
-private fun SummaryLine(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, color = Color(0xFF4A3A08), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text(value, color = Color(0xFF231A04), fontSize = 14.sp, fontWeight = FontWeight.Black)
+private fun CompactSectionTitle(title: String, subtitle: String = "") {
+    Spacer(modifier = Modifier.height(14.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(3.5.dp)
+                .height(20.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(SalawatiColors.GoldLight, SalawatiColors.GoldDeep)
+                    )
+                )
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column {
+            Text(
+                title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Black,
+                color = SalawatiColors.Gold
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary
+                )
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+}
+
+@Composable
+private fun LegendItem(status: PrayerStatus, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(
+                    if (status == PrayerStatus.NONE) {
+                        Color(0xFF3D5A94)
+                    } else {
+                        SalawatiColors.statusColor(status)
+                    }
+                )
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = SalawatiColors.TextSecondary
+        )
     }
 }
 
 @Composable
-private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 21.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
+private fun MiniProgress(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.42f))
+            .border(0.7.dp, Color.White.copy(alpha = 0.12f), shape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .height(6.dp)
+                .clip(shape)
+                .background(
+                    Brush.horizontalGradient(listOf(color.copy(alpha = 0.75f), color))
+                )
+        )
+    }
+}
+
+@Composable
+private fun SegmentedPrayerBar(counts: PrayerCounts, total: Int) {
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(9.dp)
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.42f))
+            .border(0.7.dp, Color.White.copy(alpha = 0.12f), shape)
+    ) {
+        PrayerStatus.entries.forEach { status ->
+            val count = counts.get(status)
+            if (count > 0 && total > 0) {
+                Box(
+                    modifier = Modifier
+                        .weight(count.toFloat() / total)
+                        .height(9.dp)
+                        .background(SalawatiColors.statusColor(status))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = SalawatiColors.TextSecondary
+        )
+        Text(
+            value,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Black,
+            color = SalawatiColors.TextPrimary
+        )
+    }
+}
+
+@Composable
+private fun SummaryLine(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = Color(0xFF4A3A08), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = Color(0xFF231A04), fontSize = 13.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun StatBox(value: String, label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.045f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                value,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Black,
+                color = SalawatiColors.Gold,
+                maxLines = 1
+            )
+            Text(
+                label,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = SalawatiColors.TextSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -570,7 +1535,7 @@ fun MoreScreen(
 
         MenuRow3D(
             kind = DrawnKind.TROPHY,
-            title = "إحصائياتي",
+            title = "سجل الصلاة والإحصائيات",
             subtitle = "سلسلة الأيام · النقاط · الشارات · عدّاد القضاء",
             onClick = onOpenStats
         )

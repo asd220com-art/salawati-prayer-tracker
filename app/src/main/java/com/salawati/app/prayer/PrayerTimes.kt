@@ -1,5 +1,6 @@
 package com.salawati.app.prayer
 
+import com.salawati.app.model.AppSettings
 import com.salawati.app.model.Prayer
 import com.salawati.app.util.DateUtils
 import java.util.Calendar
@@ -122,6 +123,59 @@ object PrayerTimes {
             maghrib = toMillis(maghrib),
             isha = toMillis(isha)
         )
+    }
+
+    /**
+     * Settings-aware day times: when manual times are enabled, each prayer
+     * with a valid "HH:mm" entry in [AppSettings.manualTimes] uses that clock
+     * time on [dateKey]; prayers without a manual entry (and sunrise) keep
+     * the location-based calculation.
+     */
+    fun forDate(dateKey: String, settings: AppSettings): DayTimes {
+        val computed = forDate(dateKey, settings.locationLat, settings.locationLon)
+        if (!settings.manualTimesEnabled || settings.manualTimes.isEmpty()) return computed
+        fun manual(prayer: Prayer, fallback: Long): Long {
+            val hm = parseHhMm(settings.manualTimes[prayer.id]) ?: return fallback
+            return millisAt(dateKey, hm.first, hm.second)
+        }
+        return computed.copy(
+            fajr = manual(Prayer.FAJR, computed.fajr),
+            dhuhr = manual(Prayer.DHUHR, computed.dhuhr),
+            asr = manual(Prayer.ASR, computed.asr),
+            maghrib = manual(Prayer.MAGHRIB, computed.maghrib),
+            isha = manual(Prayer.ISHA, computed.isha)
+        )
+    }
+
+    /** Parses "HH:mm" (24h) into (hour, minute), or null when invalid. */
+    fun parseHhMm(value: String?): Pair<Int, Int>? {
+        if (value.isNullOrBlank()) return null
+        val parts = value.trim().split(":")
+        if (parts.size != 2) return null
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+        return hour to minute
+    }
+
+    /** Formats (hour, minute) as zero-padded 24h "HH:mm". */
+    fun formatHhMm(hour: Int, minute: Int): String =
+        String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+
+    /** "HH:mm" (24h) of an epoch-millis instant, for seeding manual times. */
+    fun hhMmOf(millis: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        return formatHhMm(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+    }
+
+    /** Epoch millis of [hour]:[minute] on the day named by [dateKey]. */
+    fun millisAt(dateKey: String, hour: Int, minute: Int): Long {
+        val c = DateUtils.parseKey(dateKey)
+        c.set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+        c.set(Calendar.MINUTE, minute.coerceIn(0, 59))
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        return c.timeInMillis
     }
 
     fun next(today: DayTimes, tomorrow: DayTimes, yesterday: DayTimes, now: Long): NextPrayer {

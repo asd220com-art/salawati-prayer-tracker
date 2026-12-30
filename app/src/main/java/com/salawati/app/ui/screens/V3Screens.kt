@@ -85,7 +85,7 @@ enum class AppTab(val label: String) {
     PRAYER("الصلاة"),
     ADHKAR("الأذكار"),
     TASBEEH("المسبحة"),
-    STATS("إحصائياتي")
+    STATS("السجل")
 }
 
 private fun prayerKind(prayer: Prayer): DrawnKind = when (prayer) {
@@ -150,8 +150,8 @@ fun HomeScreen(
     val rewards = remember(state.data, state.sunnah, state.todayKey) {
         PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey)
     }
-    val times = remember(state.todayKey, state.settings.locationLat, state.settings.locationLon) {
-        PrayerTimes.forDate(state.todayKey, state.settings.locationLat, state.settings.locationLon)
+    val times = remember(state.todayKey, state.settings) {
+        PrayerTimes.forDate(state.todayKey, state.settings)
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -163,14 +163,8 @@ fun HomeScreen(
     val next = remember(times, now / 1000) {
         PrayerTimes.next(
             times,
-            PrayerTimes.forDate(
-                DateUtils.addDaysToKey(state.todayKey, 1),
-                state.settings.locationLat, state.settings.locationLon
-            ),
-            PrayerTimes.forDate(
-                DateUtils.addDaysToKey(state.todayKey, -1),
-                state.settings.locationLat, state.settings.locationLon
-            ),
+            PrayerTimes.forDate(DateUtils.addDaysToKey(state.todayKey, 1), state.settings),
+            PrayerTimes.forDate(DateUtils.addDaysToKey(state.todayKey, -1), state.settings),
             now
         )
     }
@@ -413,6 +407,7 @@ fun PrayerTabScreen(
     onToggleSunnah: (SunnahPrayer) -> Unit,
     onSetLocation: (Double, Double, String) -> Unit,
     onOpenTracker: () -> Unit,
+    onOpenPrayerSettings: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -423,16 +418,14 @@ fun PrayerTabScreen(
             now = System.currentTimeMillis()
         }
     }
-    val lat = state.settings.locationLat
-    val lon = state.settings.locationLon
-    val times = remember(state.todayKey, lat, lon) {
-        PrayerTimes.forDate(state.todayKey, lat, lon)
+    val times = remember(state.todayKey, state.settings) {
+        PrayerTimes.forDate(state.todayKey, state.settings)
     }
     val next = remember(times, now / 1000) {
         PrayerTimes.next(
             times,
-            PrayerTimes.forDate(DateUtils.addDaysToKey(state.todayKey, 1), lat, lon),
-            PrayerTimes.forDate(DateUtils.addDaysToKey(state.todayKey, -1), lat, lon),
+            PrayerTimes.forDate(DateUtils.addDaysToKey(state.todayKey, 1), state.settings),
+            PrayerTimes.forDate(DateUtils.addDaysToKey(state.todayKey, -1), state.settings),
             now
         )
     }
@@ -463,6 +456,18 @@ fun PrayerTabScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ScreenHeader3D("الصلاة", "")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))))
+                    .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
+                    .clickable { onOpenPrayerSettings() },
+                contentAlignment = Alignment.Center
+            ) {
+                DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(25.dp))
+            }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -486,6 +491,7 @@ fun PrayerTabScreen(
                     fontWeight = FontWeight.ExtraBold,
                     color = SalawatiColors.TextPrimary
                 )
+            }
             }
         }
         Text(
@@ -526,26 +532,10 @@ fun PrayerTabScreen(
             }
         }
 
-        // Prayer rows incl. sunrise
-        PrayerRow3D(
-            name = "الفجر",
-            time = times.fajr,
-            kind = DrawnKind.MOON,
-            isNext = next.prayer == Prayer.FAJR && !next.isTomorrow,
-            status = PrayerStatus.fromId(state.data[state.todayKey]?.get(Prayer.FAJR.id)),
-            onCheck = { onTogglePrayer(Prayer.FAJR) },
-            onTap = { onPrayerTap(Prayer.FAJR) }
-        )
-        PrayerRow3D(
-            name = "الشروق",
-            time = times.sunrise,
-            kind = DrawnKind.SUN,
-            isNext = false,
-            status = null,
-            onCheck = null,
-            onTap = {}
-        )
-        listOf(Prayer.DHUHR, Prayer.ASR, Prayer.MAGHRIB, Prayer.ISHA).forEach { prayer ->
+        // Each prayer card carries its own sunnah chips inside the same box.
+        Spacer(modifier = Modifier.height(11.dp))
+        val daySunnah = state.sunnah[state.todayKey] ?: emptySet()
+        Prayer.entries.forEach { prayer ->
             PrayerRow3D(
                 name = prayer.arabicName,
                 time = times.timeOf(prayer),
@@ -553,27 +543,21 @@ fun PrayerTabScreen(
                 isNext = next.prayer == prayer && !next.isTomorrow,
                 status = PrayerStatus.fromId(state.data[state.todayKey]?.get(prayer.id)),
                 onCheck = { onTogglePrayer(prayer) },
-                onTap = { onPrayerTap(prayer) }
+                onTap = { onPrayerTap(prayer) },
+                sunnahList = SunnahPrayer.forPrayer(prayer),
+                checkedSunnahIds = daySunnah,
+                onToggleSunnah = onToggleSunnah
             )
-        }
-
-        SectionTitle3D("السنن والضحى والوتر")
-        val daySunnah = state.sunnah[state.todayKey] ?: emptySet()
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SunnahPrayer.entries.chunked(3).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowItems.forEach { s ->
-                        val label = when (s) {
-                            SunnahPrayer.DUHA -> "الضحى"
-                            SunnahPrayer.WITR -> "الوتر"
-                            else -> "${s.label} ${s.prayer.arabicName}"
-                        }
-                        Chip3D(
-                            text = (if (daySunnah.contains(s.id)) "✓ " else "") + label,
-                            selected = daySunnah.contains(s.id)
-                        ) { onToggleSunnah(s) }
-                    }
-                }
+            if (prayer == Prayer.FAJR) {
+                PrayerRow3D(
+                    name = "الشروق",
+                    time = times.sunrise,
+                    kind = DrawnKind.SUN,
+                    isNext = false,
+                    status = null,
+                    onCheck = null,
+                    onTap = {}
+                )
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
@@ -614,7 +598,10 @@ private fun PrayerRow3D(
     isNext: Boolean,
     status: PrayerStatus?,
     onCheck: (() -> Unit)?,
-    onTap: () -> Unit
+    onTap: () -> Unit,
+    sunnahList: List<SunnahPrayer> = emptyList(),
+    checkedSunnahIds: Set<String> = emptySet(),
+    onToggleSunnah: ((SunnahPrayer) -> Unit)? = null
 ) {
     Card3D(
         modifier = Modifier.padding(bottom = 10.dp),
@@ -658,6 +645,33 @@ private fun PrayerRow3D(
                 ) { onCheck() }
             } else {
                 Spacer(modifier = Modifier.width(48.dp))
+            }
+        }
+        if (sunnahList.isNotEmpty() && onToggleSunnah != null) {
+            Spacer(modifier = Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "السنّة:",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = SalawatiColors.Gold
+                )
+                sunnahList.forEach { sunnah ->
+                    val label = when (sunnah) {
+                        SunnahPrayer.DUHA -> "الضحى"
+                        SunnahPrayer.WITR -> "الوتر"
+                        SunnahPrayer.FAJR_SUNNAH -> "سنة الفجر"
+                        else -> "${sunnah.label} ${sunnah.prayer.arabicName}"
+                    }
+                    Chip3D(
+                        text = (if (checkedSunnahIds.contains(sunnah.id)) "✓ " else "") + label,
+                        selected = checkedSunnahIds.contains(sunnah.id)
+                    ) { onToggleSunnah(sunnah) }
+                }
             }
         }
     }

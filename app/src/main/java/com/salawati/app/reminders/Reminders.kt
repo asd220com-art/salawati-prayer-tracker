@@ -8,7 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -16,10 +18,12 @@ import androidx.core.app.NotificationCompat
 import com.salawati.app.MainActivity
 import com.salawati.app.data.PrayerStorage
 import com.salawati.app.model.AppSettings
+import com.salawati.app.model.CustomReminder
 import com.salawati.app.model.Prayer
 import com.salawati.app.prayer.PrayerTimes
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.util.DateUtils
+import com.salawati.app.widget.ZadWidgetProvider
 import java.util.Calendar
 import java.util.Locale
 
@@ -28,14 +32,30 @@ object ReminderScheduler {
     const val ACTION_SALAWAT = "com.salawati.app.SALAWAT"
     const val ACTION_ADHKAR = "com.salawati.app.ADHKAR_REMINDER"
     const val ACTION_WEEKLY = "com.salawati.app.WEEKLY_SUMMARY"
+    const val ACTION_WIRD = "com.salawati.app.WIRD_REMINDER"
+    const val ACTION_KAHF = "com.salawati.app.KAHF_REMINDER"
+    const val ACTION_CUSTOM = "com.salawati.app.CUSTOM_REMINDER"
     const val EXTRA_PRAYER = "prayer_id"
     const val EXTRA_KIND = "kind"
+    const val EXTRA_CUSTOM_ID = "custom_id"
 
+    // Request-code ranges (all unique; notification ids use 3xxx/4xxx below):
+    //   adhan 1000..1004, salawat 2000, adhkar 2100/2101, weekly 2200,
+    //   wird 2300/2301, kahf 2400, custom 10000..10999 (derived from id).
     private const val REQ_ADHAN_BASE = 1000
     private const val REQ_SALAWAT = 2000
     private const val REQ_ADHKAR_MORNING = 2100
     private const val REQ_ADHKAR_EVENING = 2101
     private const val REQ_WEEKLY = 2200
+    private const val REQ_WIRD_MORNING = 2300
+    private const val REQ_WIRD_EVENING = 2301
+    private const val REQ_KAHF = 2400
+    private const val REQ_CUSTOM_BASE = 10000
+    private const val REQ_CUSTOM_SPAN = 1000
+
+    /** Stable request code for a custom reminder, derived from its id. */
+    fun customRequestCode(id: String): Int =
+        REQ_CUSTOM_BASE + ((id.hashCode() and Int.MAX_VALUE) % REQ_CUSTOM_SPAN)
 
     fun scheduleAll(context: Context) {
         val settings = try {
@@ -51,7 +71,12 @@ object ReminderScheduler {
         scheduleAdhan(context, settings)
         scheduleSalawat(context, settings)
         scheduleAdhkar(context, settings)
+        scheduleWird(context, settings)
+        scheduleKahf(context, settings)
+        scheduleCustom(context, settings)
         scheduleWeekly(context, settings)
+        // Keep the home-screen widget in step with the new settings/times.
+        ZadWidgetProvider.refreshAll(context, settings)
     }
 
     private fun alarmManager(context: Context): AlarmManager =
@@ -95,25 +120,23 @@ object ReminderScheduler {
     fun scheduleAdhan(context: Context, settings: AppSettings) {
         val now = System.currentTimeMillis()
         val todayKey = DateUtils.todayKey()
+        // Settings-aware times: manual times win when enabled.
+        val today = PrayerTimes.forDate(todayKey, settings)
+        val tomorrow by lazy {
+            PrayerTimes.forDate(DateUtils.addDaysToKey(todayKey, 1), settings)
+        }
         // Schedule the next occurrence of each prayer (today or tomorrow).
         Prayer.entries.forEachIndexed { idx, prayer ->
             val pending = broadcast(
                 context, ACTION_ADHAN, REQ_ADHAN_BASE + idx,
                 mapOf(EXTRA_PRAYER to prayer.id)
             )
-            if (!settings.adhanOn(prayer.id)) {
+            if (!settings.prayerNotificationsEnabled || !settings.adhanOn(prayer.id)) {
                 alarmManager(context).cancel(pending)
                 return@forEachIndexed
             }
-            val today = PrayerTimes.forDate(todayKey, settings.locationLat, settings.locationLon)
             var at = today.timeOf(prayer)
-            if (at <= now) {
-                val tomorrow = PrayerTimes.forDate(
-                    DateUtils.addDaysToKey(todayKey, 1),
-                    settings.locationLat, settings.locationLon
-                )
-                at = tomorrow.timeOf(prayer)
-            }
+            if (at <= now) at = tomorrow.timeOf(prayer)
             setAlarm(context, at, pending)
         }
     }
@@ -135,13 +158,83 @@ object ReminderScheduler {
         val evening = broadcast(
             context, ACTION_ADHKAR, REQ_ADHKAR_EVENING, mapOf(EXTRA_KIND to "evening")
         )
-        if (!settings.adhkarReminderEnabled) {
+        if (settings.adhkarMorningEnabled) {
+            val hm = PrayerTimes.parseHhMm(settings.adhkarMorningTime) ?: (6 to 0)
+            setAlarm(context, nextDailyAt(hm.first, hm.second), morning)
+        } else {
             alarmManager(context).cancel(morning)
+        }
+        if (settings.adhkarEveningEnabled) {
+            val hm = PrayerTimes.parseHhMm(settings.adhkarEveningTime) ?: (17 to 30)
+            setAlarm(context, nextDailyAt(hm.first, hm.second), evening)
+        } else {
             alarmManager(context).cancel(evening)
+        }
+    }
+
+    fun scheduleWird(context: Context, settings: AppSettings) {
+        val morning = broadcast(
+            context, ACTION_WIRD, REQ_WIRD_MORNING, mapOf(EXTRA_KIND to "morning")
+        )
+        val evening = broadcast(
+            context, ACTION_WIRD, REQ_WIRD_EVENING, mapOf(EXTRA_KIND to "evening")
+        )
+        if (settings.wirdMorningEnabled) {
+            val hm = PrayerTimes.parseHhMm(settings.wirdMorningTime) ?: (7 to 0)
+            setAlarm(context, nextDailyAt(hm.first, hm.second), morning)
+        } else {
+            alarmManager(context).cancel(morning)
+        }
+        if (settings.wirdEveningEnabled) {
+            val hm = PrayerTimes.parseHhMm(settings.wirdEveningTime) ?: (18 to 30)
+            setAlarm(context, nextDailyAt(hm.first, hm.second), evening)
+        } else {
+            alarmManager(context).cancel(evening)
+        }
+    }
+
+    fun scheduleKahf(context: Context, settings: AppSettings) {
+        val pending = broadcast(context, ACTION_KAHF, REQ_KAHF)
+        if (!settings.kahfEnabled) {
+            alarmManager(context).cancel(pending)
             return
         }
-        setAlarm(context, nextDailyAt(6, 0), morning)
-        setAlarm(context, nextDailyAt(17, 30), evening)
+        val hm = PrayerTimes.parseHhMm(settings.kahfTime) ?: (9 to 0)
+        setAlarm(context, nextFridayAt(hm.first, hm.second), pending)
+    }
+
+    fun scheduleCustom(context: Context, settings: AppSettings) {
+        settings.customReminders.forEach { reminder ->
+            scheduleCustomOne(context, reminder)
+        }
+    }
+
+    private fun scheduleCustomOne(context: Context, reminder: CustomReminder) {
+        val pending = broadcast(
+            context, ACTION_CUSTOM, customRequestCode(reminder.id),
+            mapOf(EXTRA_CUSTOM_ID to reminder.id)
+        )
+        if (!reminder.enabled) {
+            alarmManager(context).cancel(pending)
+            return
+        }
+        setAlarm(
+            context,
+            nextDailyAt(reminder.hour.coerceIn(0, 23), reminder.minute.coerceIn(0, 59)),
+            pending
+        )
+    }
+
+    /** Cancels the alarm of a custom reminder that was just deleted. */
+    fun cancelCustom(context: Context, reminderId: String) {
+        try {
+            val pending = broadcast(
+                context, ACTION_CUSTOM, customRequestCode(reminderId),
+                mapOf(EXTRA_CUSTOM_ID to reminderId)
+            )
+            alarmManager(context).cancel(pending)
+        } catch (_: Throwable) {
+        }
     }
 
     fun scheduleWeekly(context: Context, settings: AppSettings) {
@@ -150,19 +243,7 @@ object ReminderScheduler {
             alarmManager(context).cancel(pending)
             return
         }
-        // Next Friday 20:00 (after Isha in Egypt year-round).
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 20)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        while (cal.get(Calendar.DAY_OF_WEEK) != Calendar.FRIDAY ||
-            cal.timeInMillis <= System.currentTimeMillis()
-        ) {
-            cal.add(Calendar.DAY_OF_YEAR, 1)
-        }
-        setAlarm(context, cal.timeInMillis, pending)
+        setAlarm(context, nextFridayAt(20, 0), pending)
     }
 
     private fun nextDailyAt(hour: Int, minute: Int): Long {
@@ -173,6 +254,22 @@ object ReminderScheduler {
             set(Calendar.MILLISECOND, 0)
         }
         if (cal.timeInMillis <= System.currentTimeMillis()) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    /** Next Friday at [hour]:[minute] (today counts if still ahead). */
+    private fun nextFridayAt(hour: Int, minute: Int): Long {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        while (cal.get(Calendar.DAY_OF_WEEK) != Calendar.FRIDAY ||
+            cal.timeInMillis <= System.currentTimeMillis()
+        ) {
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
         return cal.timeInMillis
@@ -203,15 +300,27 @@ object ReminderScheduler {
         val reminders = NotificationChannel(
             CHANNEL_REMINDERS, "التذكيرات", NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "أذكار الصباح والمساء والصلاة على النبي والملخص الأسبوعي"
+            description = "أذكار الصباح والمساء والورد وسورة الكهف والصلاة على النبي والملخص الأسبوعي وتذكيراتك الخاصة"
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), null)
             enableVibration(true)
         }
+        // Silent twin of the adhan channel, used when the user's own
+        // muezzin file is played by MediaPlayer (avoids double sound;
+        // channel sound cannot be muted per-notification on API 26+).
+        val adhanCustom = NotificationChannel(
+            CHANNEL_ADHAN_CUSTOM, "الأذان — صوت المؤذن", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "تنبيه دخول وقت الصلاة بصوت المؤذن الذي اخترته"
+            setSound(null, null)
+            enableVibration(true)
+        }
         nm.createNotificationChannel(adhan)
+        nm.createNotificationChannel(adhanCustom)
         nm.createNotificationChannel(reminders)
     }
 
     const val CHANNEL_ADHAN = "adhan"
+    const val CHANNEL_ADHAN_CUSTOM = "adhan_custom"
     const val CHANNEL_REMINDERS = "reminders"
 }
 
@@ -225,17 +334,32 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             ReminderScheduler.ACTION_ADHAN -> {
                 val prayer = Prayer.fromId(intent.getStringExtra(ReminderScheduler.EXTRA_PRAYER))
-                if (prayer != null && settings.adhanOn(prayer.id)) {
+                if (prayer != null && settings.prayerNotificationsEnabled &&
+                    settings.adhanOn(prayer.id)
+                ) {
+                    val customSound = settings.adhanSoundUri.isNotBlank()
                     notify(
                         context,
                         id = 3000 + prayer.ordinal,
-                        channel = ReminderScheduler.CHANNEL_ADHAN,
+                        channel = if (customSound) {
+                            ReminderScheduler.CHANNEL_ADHAN_CUSTOM
+                        } else {
+                            ReminderScheduler.CHANNEL_ADHAN
+                        },
                         title = "حان وقت صلاة ${prayer.arabicName}",
                         text = "الله أكبر، الله أكبر — حي على الصلاة، حي على الفلاح",
-                        alarmSound = true
+                        // With a custom muezzin file we play it ourselves
+                        // below, so the notification itself stays silent
+                        // (no double sound); vibration still fires.
+                        alarmSound = !customSound,
+                        vibrate = true
                     )
+                    if (customSound) {
+                        playAdhanSound(context, settings.adhanSoundUri)
+                    }
                 }
                 ReminderScheduler.scheduleAdhan(context, settings)
+                ZadWidgetProvider.refreshAll(context, settings)
             }
             ReminderScheduler.ACTION_SALAWAT -> {
                 if (settings.salawatEnabled && !ReminderScheduler.isQuietHour(settings)) {
@@ -265,18 +389,71 @@ class ReminderReceiver : BroadcastReceiver() {
                 ReminderScheduler.scheduleSalawat(context, settings)
             }
             ReminderScheduler.ACTION_ADHKAR -> {
-                if (settings.adhkarReminderEnabled) {
-                    val morning = intent.getStringExtra(ReminderScheduler.EXTRA_KIND) == "morning"
+                val morning = intent.getStringExtra(ReminderScheduler.EXTRA_KIND) == "morning"
+                val enabled =
+                    if (morning) settings.adhkarMorningEnabled else settings.adhkarEveningEnabled
+                if (enabled) {
                     notify(
                         context,
                         id = if (morning) 3200 else 3201,
                         channel = ReminderScheduler.CHANNEL_REMINDERS,
                         title = if (morning) "أذكار الصباح" else "أذكار المساء",
-                        text = "حصّن نفسك بذكر الله، افتح التطبيق وابدأ أذكارك",
+                        text = if (morning) {
+                            "ابدأ يومك بحصن المسلم، افتح زاد واقرأ أذكار الصباح"
+                        } else {
+                            "اختم يومك بذكر الله، افتح زاد واقرأ أذكار المساء"
+                        },
                         alarmSound = false
                     )
                 }
                 ReminderScheduler.scheduleAdhkar(context, settings)
+            }
+            ReminderScheduler.ACTION_WIRD -> {
+                val morning = intent.getStringExtra(ReminderScheduler.EXTRA_KIND) == "morning"
+                val enabled =
+                    if (morning) settings.wirdMorningEnabled else settings.wirdEveningEnabled
+                if (enabled) {
+                    notify(
+                        context,
+                        id = if (morning) 3400 else 3401,
+                        channel = ReminderScheduler.CHANNEL_REMINDERS,
+                        title = if (morning) "ورد القرآن اليومي — الصبح" else "ورد القرآن اليومي — المغرب",
+                        text = "اقرأ وردك من القرآن الكريم، ولو صفحات قليلة، فأحب الأعمال إلى الله أدومها وإن قلّ",
+                        alarmSound = false
+                    )
+                }
+                ReminderScheduler.scheduleWird(context, settings)
+            }
+            ReminderScheduler.ACTION_KAHF -> {
+                if (settings.kahfEnabled) {
+                    notify(
+                        context,
+                        id = 3500,
+                        channel = ReminderScheduler.CHANNEL_REMINDERS,
+                        title = "سورة الكهف — نور ما بين الجمعتين",
+                        text = "اليوم الجمعة، اقرأ سورة الكهف واغتنم نورها وبركتها",
+                        alarmSound = false
+                    )
+                }
+                ReminderScheduler.scheduleKahf(context, settings)
+            }
+            ReminderScheduler.ACTION_CUSTOM -> {
+                val id = intent.getStringExtra(ReminderScheduler.EXTRA_CUSTOM_ID)
+                val reminder = settings.customReminders.firstOrNull { it.id == id }
+                if (reminder != null && reminder.enabled) {
+                    notify(
+                        context,
+                        id = 4000 + (ReminderScheduler.customRequestCode(reminder.id) % 1000),
+                        channel = ReminderScheduler.CHANNEL_REMINDERS,
+                        title = reminder.title,
+                        text = "تذكيرك اليومي من زاد — بارك الله في وقتك",
+                        alarmSound = false
+                    )
+                }
+                // Reschedule the whole custom set (deleted ones are gone
+                // from settings, so their alarms simply never re-arm; the
+                // settings screen also cancels explicitly on delete).
+                ReminderScheduler.scheduleCustom(context, settings)
             }
             ReminderScheduler.ACTION_WEEKLY -> {
                 if (settings.weeklySummaryEnabled) {
@@ -300,13 +477,111 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * Plays the user's muezzin audio file at adhan time. goAsync keeps the
+     * receiver process alive for playback (capped); any failure falls back
+     * to the default alarm ringtone so the adhan is never silent.
+     */
+    private fun playAdhanSound(context: Context, uriString: String) {
+        val appContext = context.applicationContext
+        val pendingResult = goAsync()
+        var finished = false
+        fun finishOnce() {
+            if (!finished) {
+                finished = true
+                try {
+                    pendingResult.finish()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        Thread {
+            var player: MediaPlayer? = null
+            try {
+                player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    setDataSource(appContext, Uri.parse(uriString))
+                    setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
+                    prepare()
+                }
+                val durationMs = try {
+                    player.duration
+                } catch (_: Throwable) {
+                    -1
+                }
+                player.start()
+                // Wait for completion, but never hold the receiver for
+                // more than ~4 minutes (long adhan recordings).
+                val capMs = 4 * 60_000L
+                val waitMs = if (durationMs > 0) {
+                    minOf(durationMs.toLong() + 1_000L, capMs)
+                } else {
+                    capMs
+                }
+                var waited = 0L
+                while (waited < waitMs) {
+                    val playing = try {
+                        player.isPlaying
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (!playing) break
+                    Thread.sleep(500)
+                    waited += 500
+                }
+            } catch (_: Throwable) {
+                // File moved/deleted or unsupported: fall back to the
+                // default alarm sound instead of staying silent.
+                playFallbackAlarm(appContext)
+            } finally {
+                try {
+                    player?.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    player?.release()
+                } catch (_: Throwable) {
+                }
+                finishOnce()
+            }
+        }.start()
+    }
+
+    private fun playFallbackAlarm(context: Context) {
+        try {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: return
+            val ringtone = RingtoneManager.getRingtone(context, uri) ?: return
+            if (Build.VERSION.SDK_INT >= 28) {
+                ringtone.audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            }
+            ringtone.play()
+            Thread.sleep(15_000)
+            try {
+                ringtone.stop()
+            } catch (_: Throwable) {
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun notify(
         context: Context,
         id: Int,
         channel: String,
         title: String,
         text: String,
-        alarmSound: Boolean
+        alarmSound: Boolean,
+        vibrate: Boolean = alarmSound
     ) {
         ReminderScheduler.ensureChannels(context)
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -324,15 +599,20 @@ class ReminderReceiver : BroadcastReceiver() {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setPriority(
-                if (alarmSound) NotificationCompat.PRIORITY_HIGH
+                if (alarmSound || vibrate) NotificationCompat.PRIORITY_HIGH
                 else NotificationCompat.PRIORITY_DEFAULT
             )
             .setCategory(
-                if (alarmSound) NotificationCompat.CATEGORY_ALARM
+                if (alarmSound || vibrate) NotificationCompat.CATEGORY_ALARM
                 else NotificationCompat.CATEGORY_REMINDER
             )
         if (alarmSound) {
             builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+        }
+        // When alarmSound is false but vibrate is true (custom muezzin
+        // file), the silent adhan_custom channel carries the alert while
+        // MediaPlayer plays the file.
+        if (vibrate) {
             builder.setVibrate(longArrayOf(0, 500, 250, 500, 250, 800))
         }
         try {

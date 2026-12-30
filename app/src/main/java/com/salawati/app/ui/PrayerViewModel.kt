@@ -268,7 +268,37 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAdhkarReminder(enabled: Boolean) {
-        _state.update { it.copy(settings = it.settings.copy(adhkarReminderEnabled = enabled)) }
+        // Keep the legacy master flag and the per-period flags in sync so
+        // older screens and the new Prayer Settings screen agree.
+        _state.update {
+            it.copy(
+                settings = it.settings.copy(
+                    adhkarReminderEnabled = enabled,
+                    adhkarMorningEnabled = enabled,
+                    adhkarEveningEnabled = enabled
+                )
+            )
+        }
+        persist()
+    }
+
+    /** Generic settings update used by the Prayer Settings screen. */
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        _state.update { st ->
+            var next = transform(st.settings)
+            // Keep the legacy adhkar master flag derived from the
+            // per-period flags whenever either of them is on.
+            next = next.copy(
+                adhkarReminderEnabled =
+                    next.adhkarMorningEnabled || next.adhkarEveningEnabled
+            )
+            st.copy(settings = next)
+        }
+        persist()
+    }
+
+    fun setStatsNotes(notes: String) {
+        _state.update { it.copy(settings = it.settings.copy(statsNotes = notes)) }
         persist()
     }
 

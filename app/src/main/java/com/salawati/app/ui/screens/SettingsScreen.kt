@@ -80,7 +80,8 @@ fun SettingsScreen(
     onBackupToDrive: () -> Unit,
     onRestoreFromDrive: () -> Unit,
     onRequestWipe: () -> Unit,
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    onOpenMore: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -146,6 +147,28 @@ fun SettingsScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
+            // More: qibla, adhan/reminders hub, Drive backup
+            SectionHeading("المزيد")
+            Card3D(onClick = onOpenMore) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "المزيد",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Black,
+                            color = SalawatiColors.TextPrimary
+                        )
+                        Text(
+                            "اتجاه القبلة، المؤذن والتذكيرات، والنسخة الاحتياطية على جوجل",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.TextSecondary
+                        )
+                    }
+                    Text("‹", fontSize = 24.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                }
+            }
+
             // 1. Google account
             SectionHeading("حساب جوجل")
             GlowingCard3D(

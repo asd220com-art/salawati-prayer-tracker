@@ -48,7 +48,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -72,6 +74,7 @@ import com.salawati.app.ui.screens.MoreScreen
 import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
 import com.salawati.app.ui.screens.PrayerTabScreen
+import com.salawati.app.ui.screens.PrayerSettingsScreen
 import com.salawati.app.ui.screens.ProfileScreen
 import com.salawati.app.ui.screens.PrayersScreen
 import com.salawati.app.ui.screens.QiblaScreen
@@ -103,7 +106,17 @@ class MainActivity : ComponentActivity() {
             }
 
             SalawatiTheme(accentColor = accentColor) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                val baseDensity = LocalDensity.current
+                val scaledDensity = remember(baseDensity, state.settings.fontScalePercent) {
+                    Density(
+                        baseDensity.density,
+                        baseDensity.fontScale * (state.settings.fontScalePercent.coerceIn(80, 130) / 100f)
+                    )
+                }
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalDensity provides scaledDensity
+                ) {
                     SalawatiBackground(theme = bgTheme, accentColor = accentColor) {
                         if (!state.settings.onboardingDone) {
                             OnboardingScreen(
@@ -143,6 +156,7 @@ private enum class SubPage(val title: String) {
     MORE("المزيد"),
     SETTINGS("الإعدادات"),
     TRACKER("سجل الأيام"),
+    PRAYER_SETTINGS("إعدادات الصلاة"),
     STATS_DETAIL("إحصائيات مفصلة"),
     QIBLA("اتجاه القبلة")
 }
@@ -186,15 +200,7 @@ private fun SalawatiApp(
     var confirmDialog by remember { mutableStateOf<ConfirmDialogState?>(null) }
 
     // Reschedule alarms whenever reminder-related settings change.
-    LaunchedEffect(
-        state.settings.adhanEnabled,
-        state.settings.salawatEnabled,
-        state.settings.salawatIntervalMin,
-        state.settings.adhkarReminderEnabled,
-        state.settings.weeklySummaryEnabled,
-        state.settings.locationLat,
-        state.settings.locationLon
-    ) {
+    LaunchedEffect(state.settings) {
         ReminderScheduler.scheduleAll(context, state.settings)
     }
 
@@ -252,9 +258,7 @@ private fun SalawatiApp(
                             ProfileScreen(
                                 state = state,
                                 onSaveName = vm::setProfileName,
-                                onSelectAvatar = vm::setAvatar,
-                                onOpenMore = { push(Dest.Sub(SubPage.MORE)) },
-                                onOpenSettings = { push(Dest.Sub(SubPage.SETTINGS)) }
+                                onSelectAvatar = vm::setAvatar
                             )
                         }
                         SubPage.MORE -> SubPageScaffold(title = SubPage.MORE.title, onBack = { goBack() }) {
@@ -306,6 +310,17 @@ private fun SalawatiApp(
                                         onConfirm = { vm.wipeAllData() }
                                     )
                                 },
+                                onShowToast = vm::showToast,
+                                onOpenMore = { push(Dest.Sub(SubPage.MORE)) }
+                            )
+                        }
+                        SubPage.PRAYER_SETTINGS -> SubPageScaffold(title = SubPage.PRAYER_SETTINGS.title, onBack = { goBack() }) {
+                            PrayerSettingsScreen(
+                                state = state,
+                                onUpdateSettings = vm::updateSettings,
+                                onSetAdhan = vm::setAdhanEnabled,
+                                onSetSalawat = vm::setSalawatReminder,
+                                onSetLocation = vm::setLocation,
                                 onShowToast = vm::showToast
                             )
                         }
@@ -361,6 +376,7 @@ private fun SalawatiApp(
                             },
                             onSetLocation = vm::setLocation,
                             onOpenTracker = { push(Dest.Sub(SubPage.TRACKER)) },
+                            onOpenPrayerSettings = { push(Dest.Sub(SubPage.PRAYER_SETTINGS)) },
                             onShowToast = vm::showToast
                         )
                         AppTab.ADHKAR -> AdhkarScreen(
@@ -383,7 +399,8 @@ private fun SalawatiApp(
                             },
                             onQadaTap = vm::qadaTap,
                             onQadaUndo = vm::qadaUndo,
-                            onSetWeeklySummary = vm::setWeeklySummary
+                            onSetWeeklySummary = vm::setWeeklySummary,
+                            onSaveNotes = vm::setStatsNotes
                         )
                     }
                 }
