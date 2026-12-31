@@ -29,9 +29,15 @@ object UpdateNotifier {
     // pops up; the old DEFAULT channel could sit silently in the shade
     // (and a created channel's importance cannot be raised in code).
     const val CHANNEL_ID = "zad_updates_v2"
+    // Silent low-importance channel ONLY for download progress (v4.14):
+    // progress used to ride the HIGH channel above, so every 1% update
+    // popped up / alerted again and hammered the phone. A created
+    // channel's importance cannot be lowered in code, hence a new one.
+    const val PROGRESS_CHANNEL_ID = "zad_update_progress"
     const val ID_AVAILABLE = 9101
     const val ID_PROGRESS = 9102
     const val ID_DOWNLOADED = 9103
+    const val ID_FAILED = 9104
 
     fun manager(context: Context): NotificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -47,6 +53,25 @@ object UpdateNotifier {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "إشعار عند توفر نسخة جديدة من زاد واكتمال تحميلها"
+                }
+            )
+        }
+    }
+
+    private fun ensureProgressChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(PROGRESS_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    PROGRESS_CHANNEL_ID,
+                    "تقدم تحميل تحديث زاد",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "شريط تقدم صامت أثناء تحميل تحديث زاد"
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
                 }
             )
         }
@@ -87,15 +112,43 @@ object UpdateNotifier {
         }
     }
 
-    fun progressNotification(context: Context, version: String, percent: Int) =
-        baseBuilder(context)
+    /**
+     * One silent progress notification, updated in place (same ID).
+     * OnlyAlertOnce + silent + LOW channel: no sound, no vibration and
+     * no repeated heads-up while the percent climbs.
+     */
+    fun progressNotification(context: Context, version: String, percent: Int): android.app.Notification {
+        ensureProgressChannel(context)
+        return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_adhan)
             .setContentTitle("جارٍ تحميل تحديث زاد $version")
             .setContentText("تم تحميل $percent%")
             .setProgress(100, percent.coerceIn(0, 100), false)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setContentIntent(openAppIntent(context, 9200))
             .build()
+    }
+
+    /** Exactly one failure notice; replaces the progress notification. */
+    fun notifyDownloadFailed(context: Context, version: String, message: String) {
+        val notification = baseBuilder(context)
+            .setContentTitle("تعذّر تحميل تحديث زاد $version")
+            .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        try {
+            val nm = manager(context)
+            nm.cancel(ID_PROGRESS)
+            nm.notify(ID_FAILED, notification)
+        } catch (_: SecurityException) {
+        }
+    }
 
     fun notifyDownloaded(context: Context, version: String, apkFile: File) {
         val uri = FileProvider.getUriForFile(
@@ -132,6 +185,7 @@ object UpdateNotifier {
             nm.cancel(ID_AVAILABLE)
             nm.cancel(ID_PROGRESS)
             nm.cancel(ID_DOWNLOADED)
+            nm.cancel(ID_FAILED)
         } catch (_: Throwable) {
         }
     }
@@ -263,12 +317,26 @@ class UpdateDownloadService : Service() {
 
         Thread {
             var lastPercent = -1
+            var lastBannerPercent = -1
+            var lastNotifyMs = 0L
             try {
                 val file = AppUpdate.downloadUpdate(applicationContext, release) { p ->
-                    val percent = (p * 100).toInt()
-                    UpdateCenter.onDownloadProgress(p)
-                    if (percent != lastPercent) {
+                    val percent = (p * 100).toInt().coerceIn(0, 100)
+                    // In-app banner: refresh only when the percent moves.
+                    if (percent != lastBannerPercent) {
+                        lastBannerPercent = percent
+                        UpdateCenter.onDownloadProgress(p)
+                    }
+                    // Shade progress (v4.14): throttled hard — at most
+                    // every 5% or every 4 seconds, never every 1%, so
+                    // the phone is not spammed while downloading.
+                    val now = System.currentTimeMillis()
+                    val due = percent != lastPercent &&
+                        (lastPercent < 0 || percent - lastPercent >= 5 ||
+                            now - lastNotifyMs >= 4000L)
+                    if (due) {
                         lastPercent = percent
+                        lastNotifyMs = now
                         try {
                             UpdateNotifier.manager(applicationContext).notify(
                                 UpdateNotifier.ID_PROGRESS,
@@ -284,16 +352,18 @@ class UpdateDownloadService : Service() {
                 UpdateNotifier.notifyDownloaded(applicationContext, release.version, file)
             } catch (_: StillBuildingException) {
                 UpdateCenter.onDownloadFailed("النسخة الجديدة لسه بتتبني، حاول تاني بعد دقائق.")
-                UpdateNotifier.cancelAll(applicationContext)
+                UpdateNotifier.notifyDownloadFailed(
+                    applicationContext, release.version,
+                    "النسخة الجديدة لسه بتتبني، حاول تاني بعد دقائق."
+                )
             } catch (_: Throwable) {
                 UpdateCenter.onDownloadFailed(
                     "تعذّر تنزيل التحديث، تأكد من الإنترنت ودوس إعادة المحاولة."
                 )
-                try {
-                    UpdateNotifier.manager(applicationContext)
-                        .cancel(UpdateNotifier.ID_PROGRESS)
-                } catch (_: Throwable) {
-                }
+                UpdateNotifier.notifyDownloadFailed(
+                    applicationContext, release.version,
+                    "تأكد من الإنترنت وافتح زاد ودوس إعادة المحاولة."
+                )
             } finally {
                 running = false
                 try {

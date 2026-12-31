@@ -1341,16 +1341,11 @@ private fun AdhkarSearchResults(
         keyboard?.show()
     }
     val q = normalizeArabic(query)
+    // v4.14: search by the dhikr/category NAME only (e.g. «أذكار الصباح»),
+    // never by the texts or notes inside a category, per ALaa's request.
     val results = remember(q, categories) {
         if (q.isBlank()) emptyList()
-        else categories.flatMap { cat ->
-            cat.items.filter { item ->
-                normalizeArabic(item.text).contains(q) ||
-                    normalizeArabic(item.note).contains(q) ||
-                    normalizeArabic(cat.title).contains(q) ||
-                    normalizeArabic(cat.subtitle).contains(q)
-            }.map { cat to it }
-        }
+        else categories.filter { cat -> normalizeArabic(cat.title).contains(q) }
     }
     Column(modifier = modifier) {
         Spacer(modifier = Modifier.height(10.dp))
@@ -1361,7 +1356,7 @@ private fun AdhkarSearchResults(
                 .fillMaxWidth()
                 .focusRequester(focusRequester),
             placeholder = {
-                Text("ابحث عن ذكر…", color = SalawatiColors.TextSecondary, fontWeight = FontWeight.Bold)
+                Text("ابحث باسم الذكر…", color = SalawatiColors.TextSecondary, fontWeight = FontWeight.Bold)
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -1385,12 +1380,12 @@ private fun AdhkarSearchResults(
         ) {
             when {
                 q.isBlank() -> Text(
-                    "اكتب كلمة من الذكر اللي بتدور عليه، زي «سبحان الله» أو «أستغفر».",
+                    "اكتب اسم الذكر اللي بتدور عليه، زي «أذكار الصباح» أو «النوم» أو «الاستخارة».",
                     color = SalawatiColors.TextSecondary,
                     fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 21.sp
                 )
                 results.isEmpty() -> Text(
-                    "مفيش ذكر مطابق لـ«$query». جرّب كلمة تانية.",
+                    "مفيش اسم ذكر مطابق لـ«$query». جرّب اسم تاني.",
                     color = SalawatiColors.TextSecondary,
                     fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 21.sp
                 )
@@ -1401,7 +1396,7 @@ private fun AdhkarSearchResults(
                         fontWeight = FontWeight.Black, fontSize = 13.sp, lineHeight = 17.sp
                     )
                     Spacer(modifier = Modifier.height(9.dp))
-                    results.forEach { (cat, item) ->
+                    results.forEach { cat ->
                         Card3D(
                             modifier = Modifier.fillMaxWidth(),
                             corner = 18.dp,
@@ -1413,44 +1408,26 @@ private fun AdhkarSearchResults(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.White.copy(alpha = 0.07f))
-                                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        cat.title,
-                                        fontSize = 11.sp, lineHeight = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = SalawatiColors.Gold
-                                    )
-                                }
                                 Text(
-                                    if (item.repeat > 1) "يُقال ${item.repeat} مرة" else "مرة واحدة",
+                                    cat.title,
+                                    color = SalawatiColors.TextPrimary,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 18.sp, lineHeight = 25.sp
+                                )
+                                Text(
+                                    "${cat.items.size} ذكرًا",
                                     fontSize = 11.sp, lineHeight = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SalawatiColors.TextSecondary
+                                    color = SalawatiColors.Gold
                                 )
                             }
-                            Spacer(modifier = Modifier.height(7.dp))
-                            Text(
-                                item.text,
-                                color = SalawatiColors.TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp, lineHeight = 26.sp,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (item.note.isNotBlank()) {
+                            if (cat.subtitle.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    item.note,
+                                    cat.subtitle,
                                     color = SalawatiColors.TextSecondary.copy(alpha = 0.85f),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp, lineHeight = 17.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontSize = 13.sp, lineHeight = 19.sp
                                 )
                             }
                         }
