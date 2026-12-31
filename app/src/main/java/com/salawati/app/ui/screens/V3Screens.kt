@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -987,6 +988,20 @@ fun AdhkarScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     ScreenHeader3D("الأذكار", "حصن المسلم — اختر تصنيفاً")
                 }
+                // Favorites heart beside the search icon (v4.17): the
+                // favorites card left the grid and lives up here now.
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))))
+                        .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
+                        .clickable { directReader = false; selectedId = "favorites" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(24.dp))
+                }
+                Spacer(modifier = Modifier.width(9.dp))
                 // Search icon beside the settings gear (v4.13).
                 Box(
                     modifier = Modifier
@@ -1031,18 +1046,19 @@ fun AdhkarScreen(
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
             ) {
-                // Heart-pinned categories come first, in their usual
-                // relative order; the rest follow as before.
+                // v4.17: favoriting a category never moves its card;
+                // the grid keeps its fixed order and the favorites
+                // card is gone from the grid (heart icon up top).
                 val pinnedCats = state.settings.favoriteCategories
-                val cats = (AdhkarData.categories + favCategory)
-                    .sortedByDescending { pinnedCats.contains(it.id) }
+                val cats = AdhkarData.categories
                 cats.chunked(2).forEach { rowCats ->
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         rowCats.forEach { cat ->
                             val doneToday = state.adhkarDone[state.todayKey]?.contains(cat.id) == true
                             // Heart badge rides OUTSIDE the category card,
                             // on its physical bottom-left edge (where
-                            // ALaa marked), and pins the category.
+                            // ALaa marked); tapping it favorites the
+                            // category in place, without moving the card.
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1154,10 +1170,56 @@ fun AdhkarScreen(
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
+            if (selected.id == "favorites") {
+                val pinned = AdhkarData.categories.filter {
+                    state.settings.favoriteCategories.contains(it.id)
+                }
+                if (pinned.isNotEmpty()) {
+                    Text(
+                        "تصنيفاتي المفضلة",
+                        fontSize = 15.sp, lineHeight = 20.sp,
+                        fontWeight = FontWeight.Black, color = SalawatiColors.Gold
+                    )
+                    Spacer(modifier = Modifier.height(7.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pinned.forEach { cat ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFF16336E).copy(alpha = 0.9f))
+                                    .border(
+                                        1.dp,
+                                        SalawatiColors.Gold.copy(alpha = 0.7f),
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                    .clickable { directReader = false; selectedId = cat.id }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    "❤ ${cat.title}",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = SalawatiColors.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
             if (selected.items.isEmpty()) {
                 Card3D {
                     Text(
-                        "لسه مفيش أذكار مفضلة محفوظة هنا. القلب اللي على مربع كل تصنيف بره بيثبّت التصنيف فوق في أول الصفحة.",
+                        if (selected.id == "favorites") {
+                            "لسه مفيش أذكار مفضلة محفوظة هنا. القلب اللي على مربع كل تصنيف بره بيضيف التصنيف لمفضلتك من غير ما يتحرك من مكانه، وهتلاقيه هنا فوق."
+                        } else {
+                            "لسه مفيش أذكار في التصنيف ده."
+                        },
                         color = SalawatiColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,

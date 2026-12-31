@@ -77,6 +77,121 @@ object AdhkarData {
         100, "إني لأستغفر الله في اليوم مائة مرة", "istighfar"
     )
 
+
+    // --- Expanded morning/evening adhkar from Hisnul Muslim (v4.17) ---
+    // Existing ids above are untouched so statistics, progress and
+    // favorites keep working; every addition below has a new id.
+    private val afini = AdhkarItem(
+        "afini_badani",
+        "اللهم عافني في بدني، اللهم عافني في سمعي، اللهم عافني في بصري، لا إله إلا أنت، اللهم إني أعوذ بك من الكفر والفقر، وأعوذ بك من عذاب القبر، لا إله إلا أنت",
+        3
+    )
+    private val afwAfiyah = AdhkarItem(
+        "afw_afiyah",
+        "اللهم إني أسألك العفو والعافية في الدنيا والآخرة، اللهم إني أسألك العفو والعافية في ديني ودنياي وأهلي ومالي، اللهم استر عوراتي، وآمن روعاتي، اللهم احفظني من بين يدي ومن خلفي، وعن يميني وعن شمالي، ومن فوقي، وأعوذ بعظمتك أن أُغتال من تحتي",
+        1
+    )
+    private val alimGhayb = AdhkarItem(
+        "alim_ghayb",
+        "اللهم عالم الغيب والشهادة، فاطر السماوات والأرض، رب كل شيء ومليكه، أشهد أن لا إله إلا أنت، أعوذ بك من شر نفسي، ومن شر الشيطان وشركه، وأن أقترف على نفسي سوءاً أو أجره إلى مسلم",
+        1
+    )
+    private val hayyQayyum = AdhkarItem(
+        "hayy_qayyum_astaghith",
+        "يا حي يا قيوم، برحمتك أستغيث، أصلح لي شأني كله، ولا تكلني إلى نفسي طرفة عين",
+        1
+    )
+    private val audhuHamm = AdhkarItem(
+        "audhu_hamm_hazan",
+        "اللهم إني أعوذ بك من الهم والحزن، والعجز والكسل، والبخل والجبن، وضلع الدين، وغلبة الرجال",
+        1
+    )
+    private val audhuIlm = AdhkarItem(
+        "audhu_ilm_la_yanfa",
+        "اللهم إني أعوذ بك من علم لا ينفع، ومن قلب لا يخشع، ومن نفس لا تشبع، ومن دعوة لا يُستجاب لها",
+        1
+    )
+    private val audhuShirk = AdhkarItem(
+        "audhu_shirk",
+        "اللهم إني أعوذ بك أن أشرك بك شيئاً أعلمه، وأستغفرك لما لا أعلمه",
+        1
+    )
+    private val bismillahiAlaNafsi = AdhkarItem(
+        "bismillahi_ala_nafsi",
+        "بسم الله على نفسي وأهلي ومالي",
+        1
+    )
+    private val audhuSharriNafsi = AdhkarItem(
+        "audhu_sharri_nafsi",
+        "اللهم إني أعوذ بك من شر نفسي، ومن شر كل دابة أنت آخذ بناصيتها، إن ربي على صراط مستقيم",
+        1
+    )
+    private val morningBika = AdhkarItem(
+        "morning_bika_asbahna",
+        "اللهم بك أصبحنا، وبك أمسينا، وبك نحيا، وبك نموت، وإليك النشور",
+        1
+    )
+    private val eveningBika = AdhkarItem(
+        "evening_bika_amsayna",
+        "اللهم بك أمسينا، وبك أصبحنا، وبك نحيا، وبك نموت، وإليك المصير",
+        1
+    )
+    private val morningFitrah = AdhkarItem(
+        "morning_fitrah",
+        "أصبحنا على فطرة الإسلام، وعلى كلمة الإخلاص، وعلى دين نبينا محمد ﷺ، وعلى ملة أبينا إبراهيم حنيفاً مسلماً وما كان من المشركين",
+        1
+    )
+    private val eveningFitrah = AdhkarItem(
+        "evening_fitrah",
+        "أمسينا على فطرة الإسلام، وعلى كلمة الإخلاص، وعلى دين نبينا محمد ﷺ، وعلى ملة أبينا إبراهيم حنيفاً مسلماً وما كان من المشركين",
+        1
+    )
+    private val morningNimah = AdhkarItem(
+        "morning_nimah",
+        "اللهم ما أصبح بي من نعمة أو بأحد من خلقك فمنك وحدك لا شريك لك، فلك الحمد ولك الشكر",
+        1, "من قالها حين يصبح فقد أدى شكر يومه"
+    )
+    private val eveningNimah = AdhkarItem(
+        "evening_nimah",
+        "اللهم ما أمسى بي من نعمة أو بأحد من خلقك فمنك وحدك لا شريك لك، فلك الحمد ولك الشكر",
+        1, "من قالها حين يمسي فقد أدى شكر ليلته"
+    )
+    private val morningUshhiduka = AdhkarItem(
+        "morning_ushhiduka",
+        "اللهم إني أصبحت أشهدك، وأشهد حملة عرشك، وملائكتك، وجميع خلقك، أنك أنت الله لا إله إلا أنت وحدك لا شريك لك، وأن محمداً عبدك ورسولك",
+        4, "من قالها أربعاً أعتق الله ربعه من النار، ومن قالها أربع مرات أعتقه الله من النار"
+    )
+    private val eveningUshhiduka = AdhkarItem(
+        "evening_ushhiduka",
+        "اللهم إني أمسيت أشهدك، وأشهد حملة عرشك، وملائكتك، وجميع خلقك، أنك أنت الله لا إله إلا أنت وحدك لا شريك لك، وأن محمداً عبدك ورسولك",
+        4, "من قالها أربعاً أعتق الله ربعه من النار، ومن قالها أربع مرات أعتقه الله من النار"
+    )
+    private val morningKhayrYawm = AdhkarItem(
+        "morning_khayr_yawm",
+        "اللهم إني أسألك من خير هذا اليوم: فتحه، ونصره، ونوره، وبركته، وهداه، وأعوذ بك من شر ما فيه وشر ما بعده",
+        1
+    )
+    private val eveningKhayrLaylah = AdhkarItem(
+        "evening_khayr_laylah",
+        "اللهم إني أسألك من خير هذه الليلة: فتحها، ونصرها، ونورها، وبركتها، وهداها، وأعوذ بك من شر ما فيها وشر ما بعدها",
+        1
+    )
+    private val subhanAdada = AdhkarItem(
+        "subhan_adada_khalqihi",
+        "سبحان الله وبحمده، عدد خلقه، ورضا نفسه، وزنة عرشه، ومداد كلماته",
+        3
+    )
+    private val audhuSamiAlim = AdhkarItem(
+        "audhu_sami_alim",
+        "أعوذ بالله السميع العليم من الشيطان الرجيم، من همزه ونفخه ونفثه",
+        3, "ثم يقرأ خواتيم سورة الحشر"
+    )
+    private val morningHashr = AdhkarItem(
+        "morning_hashr_khawatim",
+        "هُوَ اللَّهُ الَّذِي لَا إِلَٰهَ إِلَّا هُوَ ۖ عَالِمُ الْغَيْبِ وَالشَّهَادَةِ ۖ هُوَ الرَّحْمَٰنُ الرَّحِيمُ ۝ هُوَ اللَّهُ الَّذِي لَا إِلَٰهَ إِلَّا هُوَ الْمَلِكُ الْقُدُّوسُ السَّلَامُ الْمُؤْمِنُ الْمُهَيْمِنُ الْعَزِيزُ الْجَبَّارُ الْمُتَكَبِّرُ ۚ سُبْحَانَ اللَّهِ عَمَّا يُشْرِكُونَ ۝ هُوَ اللَّهُ الْخَالِقُ الْبَارِئُ الْمُصَوِّرُ ۖ لَهُ الْأَسْمَاءُ الْحُسْنَىٰ ۚ يُسَبِّحُ لَهُ مَا فِي السَّمَاوَاتِ وَالْأَرْضِ ۖ وَهُوَ الْعَزِيزُ الْحَكِيمُ",
+        1, "خواتيم سورة الحشر، من قالها حين يصبح صلى عليه سبعون ألف ملك حتى يمسي"
+    )
+
     val categories: List<AdhkarCategory> = listOf(
         AdhkarCategory(
             "morning", "أذكار الصباح", "ابدأ يومك بحفظ الله",
@@ -92,6 +207,10 @@ object AdhkarData {
                     "اللهم إني أسألك علماً نافعاً، ورزقاً طيباً، وعملاً متقبلاً",
                     1
                 ),
+                morningBika, morningFitrah, morningNimah, morningUshhiduka,
+                afini, afwAfiyah, alimGhayb, hayyQayyum, audhuHamm, audhuIlm,
+                morningKhayrYawm, subhanAdada, audhuShirk, bismillahiAlaNafsi,
+                audhuSharriNafsi, audhuSamiAlim, morningHashr,
                 lailaha10, subhan100, astaghfir100, salawat10
             )
         ),
@@ -109,6 +228,10 @@ object AdhkarData {
                     "أعوذ بكلمات الله التامات من شر ما خلق",
                     3, "لم تضره حمة تلك الليلة"
                 ),
+                eveningBika, eveningFitrah, eveningNimah, eveningUshhiduka,
+                afini, afwAfiyah, alimGhayb, hayyQayyum, audhuHamm, audhuIlm,
+                eveningKhayrLaylah, audhuShirk, bismillahiAlaNafsi,
+                audhuSharriNafsi,
                 lailaha10, subhan100, astaghfir100, salawat10
             )
         ),

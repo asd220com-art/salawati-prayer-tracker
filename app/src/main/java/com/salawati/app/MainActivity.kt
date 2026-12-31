@@ -11,7 +11,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -301,7 +306,21 @@ private fun SalawatiApp(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when (val dest = current) {
+                // Soft page transitions (v4.17): the incoming page
+                // fades/slides/scales in while the old one fades out.
+                // Short and light; back stack and scrolling unchanged.
+                AnimatedContent(
+                    targetState = current,
+                    transitionSpec = {
+                        (fadeIn(tween(260)) +
+                            slideInHorizontally(tween(260)) { it / 6 } +
+                            scaleIn(tween(260), initialScale = 0.98f)) togetherWith
+                            (fadeOut(tween(180)) +
+                                slideOutHorizontally(tween(180)) { -it / 6 })
+                    },
+                    label = "zadPage"
+                ) { dest ->
+                when (dest) {
                     is Dest.Reader -> AdhkarScreen(
                         state = state,
                         initialCategoryId = dest.categoryId,
@@ -522,6 +541,7 @@ private fun SalawatiApp(
                             onSaveNotes = vm::setStatsNotes
                         )
                     }
+                }
                 }
             }
 

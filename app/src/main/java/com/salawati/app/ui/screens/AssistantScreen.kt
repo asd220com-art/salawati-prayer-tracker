@@ -1,5 +1,14 @@
 package com.salawati.app.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -58,19 +67,31 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.Prayer
 import com.salawati.app.model.PrayerStatus
 import com.salawati.app.prayer.PrayerTimes
+import com.salawati.app.ui.components.DrawnIcon
+import com.salawati.app.ui.components.DrawnKind
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -99,7 +120,14 @@ private data class ChatMessage(
     val action: AssistantAction? = null
 )
 
-private data class AssistantReply(val text: String, val action: AssistantAction? = null)
+private data class AssistantReply(
+    val text: String,
+    val action: AssistantAction? = null,
+    // True when the local memory cannot answer (general question):
+    // the question then goes online with the user's own key (v4.17),
+    // and [text] is the fallback shown when there is no key.
+    val needsOnline: Boolean = false
+)
 
 private val SUGGESTIONS = listOf(
     "الصلاة الجاية إمتى؟",
@@ -111,28 +139,40 @@ private val SUGGESTIONS = listOf(
     "القبلة فين؟",
     "إزاي أحدّث التطبيق؟",
     "إزاي أعمل نسخة احتياطية؟",
-    "مواقيت الصلاة النهاردة"
+    "مواقيت الصلاة النهاردة",
+    "فضل صلاة الفجر؟"
 )
 
 /**
- * Built-in assistant (v4.15): fully offline, no API keys. It answers from
- * the real app state with simple Arabic keyword matching and can take the
- * user to the matching page from inside the reply.
+ * Built-in assistant (v4.15, online option v4.17): questions about the
+ * app and the user's own data are answered offline from the real app
+ * state with simple Arabic keyword matching, and replies can take the
+ * user to the matching page. General questions the local memory cannot
+ * answer optionally go online through the user's OWN free OpenRouter
+ * key (step one: every user brings their own key), stored only on the
+ * device; without a key the assistant says so and explains how to add
+ * one. No key is ever baked into the app or the repository.
  */
 @Composable
 fun AssistantScreen(
     state: UiState,
     onNavigate: (AssistantAction) -> Unit
 ) {
+    val context = LocalContext.current
     val name = state.settings.profileName.ifBlank {
         state.settings.userProfile.displayName.ifBlank { "علاء" }
+    }
+    var showAssistantSettings by remember { mutableStateOf(false) }
+    var keySaved by remember {
+        mutableStateOf(AssistantKeyStore.get(context).isNotBlank())
     }
     val messages = remember {
         mutableStateListOf(
             ChatMessage(
                 fromUser = false,
                 text = "أهلاً يا $name 🌿 أنا مساعد زاد. اسألني عن صلواتك ونقاطك وأذكارك، " +
-                    "أو إزاي تعمل أي حاجة في التطبيق، وأنا أجاوبك وأوديك للصفحة على طول."
+                    "أو إزاي تعمل أي حاجة في التطبيق، وأنا أجاوبك وأوديك للصفحة على طول. " +
+                    "والأسئلة العامة بره التطبيق أجاوبها بالنت لو حطيت مفتاحك المجاني من أيقونة الترس فوق."
             )
         )
     }
@@ -160,9 +200,36 @@ fun AssistantScreen(
         replyJob = scope.launch {
             try {
                 previous?.join()
-                delay((700L + reply.text.length * 2L).coerceIn(700L, 1200L))
+                val startedAt = System.currentTimeMillis()
+                val finalReply = if (reply.needsOnline) {
+                    val apiKey = AssistantKeyStore.get(context)
+                    if (apiKey.isBlank()) {
+                        // No key: clear Arabic guidance, no silent failure.
+                        reply
+                    } else {
+                        try {
+                            val answer = withContext(Dispatchers.IO) {
+                                askOpenRouter(apiKey, q)
+                            }
+                            AssistantReply(answer)
+                        } catch (e: AssistantOnlineException) {
+                            AssistantReply(e.message ?: "حصلت مشكلة في الاتصال، حاول تاني.")
+                        }
+                    }
+                } else {
+                    reply
+                }
+                // Keep the short "thinking/typing" feel even when the
+                // network answers faster than the local pause.
+                val minPause = (700L + finalReply.text.length * 2L).coerceIn(700L, 1200L)
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < minPause) delay(minPause - elapsed)
                 messages.add(
-                    ChatMessage(fromUser = false, text = reply.text, action = reply.action)
+                    ChatMessage(
+                        fromUser = false,
+                        text = finalReply.text,
+                        action = finalReply.action
+                    )
                 )
             } finally {
                 thinkingCount = (thinkingCount - 1).coerceAtLeast(0)
@@ -205,7 +272,7 @@ fun AssistantScreen(
                 tapSignal = robotTaps
             )
             Spacer(modifier = Modifier.width(11.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "مساعد زاد",
                     fontSize = 17.sp,
@@ -213,12 +280,39 @@ fun AssistantScreen(
                     color = SalawatiColors.TextPrimary
                 )
                 Text(
-                    if (thinking) "بيفكّر وبيكتب…" else "جاهز أساعدك، اسألني عن أي حاجة في التطبيق",
+                    when {
+                        thinking -> "بيفكّر وبيكتب…"
+                        keySaved -> "جاهز أساعدك، والأسئلة العامة بالنت بمفتاحك"
+                        else -> "جاهز أساعدك، اسألني عن أي حاجة في التطبيق"
+                    },
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = SalawatiColors.TextSecondary
                 )
             }
+            // Assistant settings (online key) gear.
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF16336E).copy(alpha = 0.9f))
+                    .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .clickable { showAssistantSettings = !showAssistantSettings },
+                contentAlignment = Alignment.Center
+            ) {
+                DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(24.dp))
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showAssistantSettings,
+            enter = expandVertically(tween(280)) + fadeIn(tween(280)),
+            exit = shrinkVertically(tween(220)) + fadeOut(tween(220))
+        ) {
+            AssistantOnlineSettings(
+                keySaved = keySaved,
+                onKeySavedChanged = { keySaved = it }
+            )
         }
 
         LazyColumn(
@@ -309,6 +403,331 @@ fun AssistantScreen(
                 Text("◀", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF2A1E03))
             }
         }
+    }
+}
+
+
+/**
+ * Online-assistant settings (v4.17, step one: every user brings their
+ * own key). The key is a free OpenRouter key the user creates and
+ * pastes here; it is stored only on this device in its own private
+ * preferences file, never in the app payload, so it never enters the
+ * Google Drive backup, and it is sent only to OpenRouter itself.
+ */
+@Composable
+private fun AssistantOnlineSettings(
+    keySaved: Boolean,
+    onKeySavedChanged: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var keyInput by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 9.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF1C3468).copy(alpha = 0.92f), Color(0xFF0D1D40).copy(alpha = 0.95f))
+                )
+            )
+            .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            "المساعد بالنت (اختياري)",
+            fontSize = 15.5.sp, fontWeight = FontWeight.Black,
+            color = SalawatiColors.TextPrimary
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            "أسئلة التطبيق وبياناتك بيجاوبها المساعد من غير نت زي ما هي. " +
+                "الأسئلة العامة بره التطبيق بيجاوبها بالنت بمفتاحك المجاني من OpenRouter " +
+                "(النماذج المجانية حدها 50 سؤال في اليوم). " +
+                "المفتاح بيتحفظ على جهازك بس، ومش بيروح في النسخة الاحتياطية، " +
+                "ومش بيتبعت غير لخدمة الذكاء نفسها مع سؤالك بس.",
+            fontSize = 12.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+            color = SalawatiColors.TextSecondary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "١) دوس الزرار اللي تحت واعمل حساب مجاني في OpenRouter.\n" +
+                "٢) من صفحة المفاتيح دوس إنشاء مفتاح وانسخه.\n" +
+                "٣) الصقه هنا ودوس حفظ، وبعدين اختبر الاتصال.",
+            fontSize = 12.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
+            color = SalawatiColors.TextPrimary
+        )
+        Spacer(modifier = Modifier.height(9.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)))
+                .border(1.dp, Color(0xFFFFE9A8), RoundedCornerShape(14.dp))
+                .clickable {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys"))
+                        )
+                    } catch (_: Throwable) {
+                        status = "مش قادر أفتح المتصفح، افتح openrouter.ai/keys بنفسك."
+                    }
+                }
+                .padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "افتح موقع إنشاء المفتاح المجاني",
+                fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color(0xFF2A1E03)
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = keyInput,
+            onValueChange = { keyInput = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text(
+                    if (keySaved) "مفتاح محفوظ على جهازك — الصق مفتاح جديد للتغيير"
+                    else "الصق مفتاح OpenRouter هنا",
+                    color = SalawatiColors.TextSecondary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            },
+            singleLine = true,
+            visualTransformation = if (showKey) VisualTransformation.None
+            else PasswordVisualTransformation(),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = SalawatiColors.TextPrimary,
+                unfocusedTextColor = SalawatiColors.TextPrimary,
+                focusedBorderColor = SalawatiColors.Gold,
+                unfocusedBorderColor = SalawatiColors.Gold.copy(alpha = 0.45f),
+                focusedContainerColor = Color(0xFF0D1D40).copy(alpha = 0.9f),
+                unfocusedContainerColor = Color(0xFF0D1D40).copy(alpha = 0.9f),
+                cursorColor = SalawatiColors.Gold
+            )
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            AssistantSettingsButton(if (showKey) "إخفاء" else "إظهار", Modifier.weight(1f)) {
+                showKey = !showKey
+            }
+            AssistantSettingsButton("حفظ المفتاح", Modifier.weight(1.4f)) {
+                val k = keyInput.trim()
+                if (k.isBlank()) {
+                    status = "الصق المفتاح الأول وبعدين دوس حفظ."
+                } else {
+                    AssistantKeyStore.save(context, k)
+                    keyInput = ""
+                    onKeySavedChanged(true)
+                    status = "اتحفظ المفتاح على جهازك ✓ دلوقتي اسأل أي سؤال عام وهيتجاوب بالنت."
+                }
+            }
+            AssistantSettingsButton(
+                if (testing) "بيختبر…" else "اختبار الاتصال",
+                Modifier.weight(1.4f)
+            ) {
+                if (!testing) {
+                    val k = keyInput.trim().ifBlank { AssistantKeyStore.get(context) }
+                    if (k.isBlank()) {
+                        status = "مفيش مفتاح لسه، الصقه أو احفظه الأول."
+                    } else {
+                        testing = true
+                        status = "بيختبر الاتصال…"
+                        scope.launch {
+                            status = try {
+                                withContext(Dispatchers.IO) { testOpenRouterKey(k) }
+                                "الاتصال شغال والمفتاح سليم ✓"
+                            } catch (e: AssistantOnlineException) {
+                                e.message ?: "الاتصال ما اشتغلش، حاول تاني."
+                            } finally {
+                                testing = false
+                            }
+                        }
+                    }
+                }
+            }
+            if (keySaved) {
+                AssistantSettingsButton("حذف", Modifier.weight(1f)) {
+                    AssistantKeyStore.clear(context)
+                    keyInput = ""
+                    onKeySavedChanged(false)
+                    status = "اتحذف المفتاح من الجهاز، والمساعد هيرجع يجاوب عن التطبيق بس."
+                }
+            }
+        }
+        if (status.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                status,
+                fontSize = 12.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+                color = SalawatiColors.Gold
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantSettingsButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF16336E).copy(alpha = 0.9f))
+            .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text, fontSize = 13.sp, fontWeight = FontWeight.Black,
+            color = SalawatiColors.TextPrimary
+        )
+    }
+}
+
+/**
+ * The user's own OpenRouter key, kept in its own private preferences
+ * file on the device only. It is deliberately NOT part of the app
+ * payload, so it never enters the Google Drive backup, and it is
+ * never logged.
+ */
+private object AssistantKeyStore {
+    private const val PREFS = "zad_assistant"
+    private const val KEY = "openrouter_api_key"
+
+    fun get(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "").orEmpty().trim()
+
+    fun save(context: Context, key: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, key.trim()).apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY).apply()
+    }
+}
+
+private class AssistantOnlineException(message: String) : Exception(message)
+
+private fun openRouterConnection(path: String, apiKey: String): HttpURLConnection =
+    (URL("https://openrouter.ai/api/v1$path").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 20000
+        readTimeout = 45000
+        setRequestProperty("Authorization", "Bearer $apiKey")
+        setRequestProperty("Content-Type", "application/json")
+        setRequestProperty("X-Title", "Zad")
+    }
+
+private fun onlineErrorFor(code: Int): AssistantOnlineException = when (code) {
+    401, 403 -> AssistantOnlineException(
+        "المفتاح مش سليم أو اتلغى. راجع المفتاح من أيقونة الترس فوق، أو اعمل مفتاح جديد مجاني."
+    )
+    429 -> AssistantOnlineException(
+        "الحد المجاني لأسئلة النت خلص دلوقتي (50 سؤال في اليوم للمفتاح المجاني). " +
+            "حاول بكرة، وأسئلة التطبيق شغالة من غير نت زي ما هي."
+    )
+    402 -> AssistantOnlineException(
+        "حساب OpenRouter محتاج رصيد للنماذج المدفوعة، لكن النماذج المجانية شغالة بالمفتاح المجاني. " +
+            "راجع حسابك أو حاول تاني بعد شوية."
+    )
+    else -> AssistantOnlineException(
+        "خدمة الذكاء ردت بخطأ ($code)، حاول تاني بعد شوية."
+    )
+}
+
+/** Validates the key against OpenRouter without spending a chat question. */
+private fun testOpenRouterKey(apiKey: String) {
+    val conn = openRouterConnection("/key", apiKey)
+    try {
+        conn.requestMethod = "GET"
+        val code = conn.responseCode
+        if (code !in 200..299) throw onlineErrorFor(code)
+        conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+    } catch (e: IOException) {
+        throw AssistantOnlineException(
+            "مفيش إنترنت دلوقتي أو الاتصال قطع. وصّل النت وحاول تاني."
+        )
+    } finally {
+        conn.disconnect()
+    }
+}
+
+/**
+ * Asks a free OpenRouter model. Only the user's question itself is
+ * sent, never their prayer/adhkar data or profile. The system prompt
+ * keeps replies short, Arabic, and inside the app's scope, and makes
+ * clear that fatwa belongs to qualified scholars.
+ */
+private fun askOpenRouter(apiKey: String, question: String): String {
+    val body = JSONObject().apply {
+        put("model", "openrouter/free")
+        put("max_tokens", 600)
+        put("temperature", 0.4)
+        put(
+            "messages",
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("role", "system")
+                        .put(
+                            "content",
+                            "أنت مساعد تطبيق «زاد» الإسلامي. رد بالعربية البسيطة وباختصار، " +
+                                "في نطاق التطبيق والدين بشكل عام. لا تدّعِ معرفة بيانات " +
+                                "المستخدم الشخصية لأنها لا تصلك. في مسائل الفتوى والحلال " +
+                                "والحرام المختلف فيها نبّه بلطف أن الفتوى تؤخذ من أهل العلم. " +
+                                "لا تخترع أحاديث أو آيات، وإن لم تكن متأكداً قل ذلك."
+                        )
+                )
+                .put(JSONObject().put("role", "user").put("content", question))
+        )
+    }
+    val conn = openRouterConnection("/chat/completions", apiKey)
+    try {
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        if (code !in 200..299) throw onlineErrorFor(code)
+        val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        val content = JSONObject(raw)
+            .optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?.optString("content")
+            .orEmpty()
+            .trim()
+        if (content.isBlank()) {
+            throw AssistantOnlineException("الرد وصل فاضي، حاول تسأل تاني.")
+        }
+        return content
+    } catch (e: AssistantOnlineException) {
+        throw e
+    } catch (e: IOException) {
+        throw AssistantOnlineException(
+            "مفيش إنترنت دلوقتي أو الاتصال قطع، فمش قادر أجاوب على السؤال ده. " +
+                "أسئلة التطبيق شغالة من غير نت زي ما هي."
+        )
+    } catch (e: Exception) {
+        throw AssistantOnlineException("حصلت مشكلة وأنا بجيب الرد، حاول تاني.")
+    } finally {
+        conn.disconnect()
     }
 }
 
@@ -647,6 +1066,29 @@ private fun assistantAnswer(state: UiState, rawQuery: String): AssistantReply {
         state.data, state.sunnah, state.todayKey, settings.bonusXp
     )
 
+    // General questions the local memory cannot answer go online with
+    // the user's own key (v4.17); app how-to questions stay local.
+    val appHowTo = has(
+        "ازاي اغير", "ازاي اعمل", "ازاي احدث", "ازاي اضيف", "ازاي اشغل",
+        "اعدادات", "في التطبيق", "في البرنامج"
+    )
+    val generalQuestion = has(
+        "فضل", "حكم", "دعاء", "اشرح", "شرح", "معنى", "حديث", "ايه في القران",
+        "قصه", "من هو", "لماذا", "ليه", "الوضوء", "التيمم", "الزكاه",
+        "الصيام", "رمضان", "الحج", "العمره", "الجنازه", "الاستخاره",
+        "الرقية", "الرقية الشرعية", "كيف اصلي", "ازاي اصلي", "سنه", "بدعه",
+        "حلال", "حرام", "فتوى", "القيامه", "الجنه", "النار", "الملائكه"
+    )
+    if (generalQuestion && !appHowTo) {
+        return AssistantReply(
+            text = "السؤال ده بره ذاكرتي المحلية، وأقدر أجاوبه بالنت لو حطيت مفتاحك " +
+                "المجاني من OpenRouter: دوس أيقونة الترس فوق في شاشة المساعد، " +
+                "وهتلاقي شرح خطوة بخطوة وزرار يفتح موقع إنشاء المفتاح (50 سؤال مجاناً في اليوم). " +
+                "لحد ما تحطه، اسألني عن التطبيق نفسه: الصلاة الجاية، نقاطك، أذكارك، ملخص الأسبوع.",
+            needsOnline = true
+        )
+    }
+
     fun nextPrayerReply(): AssistantReply {
         val now = System.currentTimeMillis()
         val todayTimes = PrayerTimes.forDate(state.todayKey, settings)
@@ -674,7 +1116,8 @@ private fun assistantAnswer(state: UiState, rawQuery: String): AssistantReply {
 
         has("مين انت", "تقدر تعمل", "بتعمل ايه", "مساعده", "ساعدني") ->
             AssistantReply(
-                "أنا مساعد زاد المدمج، بشتغل من غير إنترنت وأجاوبك من بياناتك الحقيقية. " +
+                "أنا مساعد زاد المدمج، أجاوبك عن التطبيق وبياناتك الحقيقية من غير إنترنت، " +
+                    "والأسئلة العامة أجاوبها بالنت لو حطيت مفتاحك المجاني من أيقونة الترس فوق. " +
                     "جرّب تسألني: الصلاة الجاية إمتى؟ صليت كام النهاردة؟ نقاطي كام؟ " +
                     "أذكار الصباح خلصتها؟ ملخص الأسبوع؟ أو إزاي أغيّر صوت المؤذن أو الخلفية أو أعمل نسخة احتياطية."
             )
@@ -944,10 +1387,12 @@ private fun assistantAnswer(state: UiState, rawQuery: String): AssistantReply {
 
         else ->
             AssistantReply(
-                "مش متأكد إني فهمتك، أنا مساعد بسيط بيجاوب عن التطبيق نفسه. جرّب تسألني: " +
-                    "«الصلاة الجاية إمتى؟» أو «صليت كام النهاردة؟» أو «نقاطي كام؟» " +
-                    "أو «أذكار الصباح خلصتها؟» أو «إزاي أغيّر صوت المؤذن؟» " +
-                    "أو «إزاي أعمل نسخة احتياطية؟» أو «ملخص الأسبوع»."
+                text = "مش متأكد إني فهمتك من ذاكرتي المحلية. لو حطيت مفتاحك المجاني " +
+                    "من أيقونة الترس فوق أقدر أجاوب الأسئلة العامة بالنت. " +
+                    "وجرّب تسألني عن التطبيق: «الصلاة الجاية إمتى؟» أو «صليت كام النهاردة؟» " +
+                    "أو «نقاطي كام؟» أو «أذكار الصباح خلصتها؟» أو «إزاي أغيّر صوت المؤذن؟» " +
+                    "أو «ملخص الأسبوع».",
+                needsOnline = true
             )
     }
 }

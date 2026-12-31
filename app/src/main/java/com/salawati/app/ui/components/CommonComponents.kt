@@ -276,6 +276,7 @@ fun GlowingCard3D(
     )
     Box(
         modifier = modifier
+            .zadEntrance()
             .shadow(
                 elevation = elevation,
                 shape = shape,

@@ -311,8 +311,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         persist()
         showToast(
-            if (pinned) "اتثبّت التصنيف فوق في أول صفحة الأذكار ❤"
-            else "اتشال تثبيت التصنيف"
+            if (pinned) "اتضاف التصنيف للمفضلة ❤"
+            else "اتشال التصنيف من المفضلة"
         )
     }
 

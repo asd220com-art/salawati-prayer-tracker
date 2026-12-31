@@ -1,5 +1,7 @@
 package com.salawati.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +23,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.text.TextStyle
@@ -49,6 +54,27 @@ enum class DrawnKind {
     MOSQUE, BOOK, BEADS, SUN, MOON, CLOCK, TROPHY, COMPASS, BELL, HEART, CHART, GEAR, HOME, CLOUD, SEARCH, CHAT
 }
 
+
+/**
+ * Soft entrance (v4.17): every card fades in while rising a little and
+ * settling from a slight scale, once when it first appears. Light and
+ * short so scrolling and tapping never feel delayed.
+ */
+@Composable
+fun Modifier.zadEntrance(): Modifier {
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        anim.animateTo(1f, tween(durationMillis = 380))
+    }
+    return this.graphicsLayer {
+        alpha = anim.value
+        translationY = (1f - anim.value) * 36f
+        val scale = 0.97f + 0.03f * anim.value
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
 /** Raised 3D card: navy gradient, top sheen, glowing gold/blue edge, deep shadow. */
 @Composable
 fun Card3D(
@@ -63,6 +89,7 @@ fun Card3D(
     val shape = RoundedCornerShape(corner)
     val palette = LocalZadCardPalette.current
     var m = modifier
+        .zadEntrance()
         .shadow(
             elevation = 12.dp,
             shape = shape,
