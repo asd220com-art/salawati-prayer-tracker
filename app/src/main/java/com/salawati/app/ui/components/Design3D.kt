@@ -69,11 +69,13 @@ fun Card3D(
         )
         .clip(shape)
         .background(
+            // Slightly translucent so the decorated background stays
+            // visible behind/through the cards instead of being hidden.
             Brush.linearGradient(
                 listOf(
-                    SalawatiColors.NavyCardTop,
-                    SalawatiColors.NavyCardMid,
-                    SalawatiColors.NavyCardBottom
+                    SalawatiColors.NavyCardTop.copy(alpha = 0.88f),
+                    SalawatiColors.NavyCardMid.copy(alpha = 0.92f),
+                    SalawatiColors.NavyCardBottom.copy(alpha = 0.96f)
                 )
             )
         )

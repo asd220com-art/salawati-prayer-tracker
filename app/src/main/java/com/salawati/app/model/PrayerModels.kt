@@ -55,7 +55,9 @@ enum class BackgroundTheme(
     val hasIslamicPattern: Boolean = false,
     val hasStars: Boolean = false,
     /** Ornament stroke color; blended with the chosen accent in the UI. */
-    val patternColorHex: Long = 0xFFF5D67B
+    val patternColorHex: Long = 0xFFF5D67B,
+    /** Recently added: settings shows a «جديد» badge on it. */
+    val isNew: Boolean = false
 ) {
     ISLAMIC_NIGHT(
         id = "islamic_night",
@@ -95,7 +97,8 @@ enum class BackgroundTheme(
         topColorHex = 0xFF06231F,
         bottomColorHex = 0xFF04141F,
         hasIslamicPattern = true,
-        patternColorHex = 0xFF3ED6A5
+        patternColorHex = 0xFF3ED6A5,
+        isNew = true
     ),
     PLUM_ORNAMENT(
         id = "plum_ornament",
@@ -104,7 +107,8 @@ enum class BackgroundTheme(
         topColorHex = 0xFF24102E,
         bottomColorHex = 0xFF0D0718,
         hasIslamicPattern = true,
-        patternColorHex = 0xFFE58AC2
+        patternColorHex = 0xFFE58AC2,
+        isNew = true
     ),
     TEAL_STARS(
         id = "teal_stars",
@@ -114,7 +118,50 @@ enum class BackgroundTheme(
         bottomColorHex = 0xFF03101E,
         hasIslamicPattern = true,
         hasStars = true,
-        patternColorHex = 0xFF4FD8E8
+        patternColorHex = 0xFF4FD8E8,
+        isNew = true
+    ),
+    ROYAL_PURPLE(
+        id = "royal_purple",
+        label = "بنفسجي ملكي",
+        description = "نقش ونجوم بنفسجية",
+        topColorHex = 0xFF1D0F3D,
+        bottomColorHex = 0xFF0A061E,
+        hasIslamicPattern = true,
+        hasStars = true,
+        patternColorHex = 0xFFB79CFF,
+        isNew = true
+    ),
+    BURGUNDY_ORNAMENT(
+        id = "burgundy_ornament",
+        label = "عنابي مزخرف",
+        description = "نقش عنابي دافئ",
+        topColorHex = 0xFF2E0E1C,
+        bottomColorHex = 0xFF12060E,
+        hasIslamicPattern = true,
+        patternColorHex = 0xFFF08AA8,
+        isNew = true
+    ),
+    SAPPHIRE_STARS(
+        id = "sapphire_stars",
+        label = "ياقوتي منقوش",
+        description = "نقش ونجوم زرقاء",
+        topColorHex = 0xFF061A4A,
+        bottomColorHex = 0xFF030B26,
+        hasIslamicPattern = true,
+        hasStars = true,
+        patternColorHex = 0xFF7DB3FF,
+        isNew = true
+    ),
+    DAWN_AMBER(
+        id = "dawn_amber",
+        label = "فجر كهرماني",
+        description = "نقش ذهبي دافئ",
+        topColorHex = 0xFF2A1A08,
+        bottomColorHex = 0xFF0E0A04,
+        hasIslamicPattern = true,
+        patternColorHex = 0xFFFFC46B,
+        isNew = true
     ),
     AMOLED_DARK(
         id = "amoled_dark",
@@ -311,13 +358,19 @@ data class RewardsInfo(
 }
 
 object AppAccents {
-    // Zad identity accents: royal gold shades and royal blues only.
+    // Zad identity accents: royal gold/blue plus newer jewel tones.
     val hexList = listOf(
         "#d9a93f",
         "#f5d67b",
         "#b9821e",
         "#3d7bff",
         "#7db3ff",
-        "#24468c"
+        "#24468c",
+        "#2fbf8f",
+        "#c86dd7",
+        "#35c4d8",
+        "#e05d7a"
     )
+    /** Recently added accents: settings shows a «جديد» badge under them. */
+    val newHexes = setOf("#2fbf8f", "#c86dd7", "#35c4d8", "#e05d7a")
 }

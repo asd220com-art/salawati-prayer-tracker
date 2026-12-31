@@ -152,131 +152,8 @@ fun SettingsScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 13.dp, vertical = 2.dp)
         ) {
-            // More: qibla, adhan/reminders hub, Drive backup
-            SectionHeading("المزيد")
-            Card3D(onClick = onOpenMore, corner = 16.dp, contentPadding = 9.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "المزيد",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Black,
-                            color = SalawatiColors.TextPrimary
-                        )
-                        Text(
-                            "اتجاه القبلة، المؤذن والتذكيرات، والنسخة الاحتياطية على جوجل",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SalawatiColors.TextSecondary
-                        )
-                    }
-                    ChevronIcon(pointsRight = false, modifier = Modifier.size(22.dp))
-                }
-            }
-
-            // 1. Google account
-            SectionHeading("حساب جوجل")
-            GlowingCard3D(
-                modifier = Modifier.fillMaxWidth(),
-                tintColor = if (prof.signedIn) accentColor.copy(alpha = 0.14f) else SalawatiColors.CardBg,
-                glowColor = accentColor,
-                borderAlpha = 0.28f,
-                elevation = 8.dp
-            ) {
-                Column(modifier = Modifier.padding(9.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .shadow(8.dp, CircleShape, ambientColor = accentColor, spotColor = accentColor)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(accentColor, SalawatiColors.Gold.copy(alpha = 0.85f))
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (prof.signedIn && prof.displayName.isNotBlank()) {
-                                Text(
-                                    text = prof.displayName.take(1),
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = AppIcons.Person,
-                                    contentDescription = "حساب جوجل",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (prof.signedIn) prof.displayName else "تسجيل الدخول بحساب جوجل",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = SalawatiColors.TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = when {
-                                    prof.signedIn && prof.email.isNotBlank() -> prof.email
-                                    prof.signedIn -> "متصل بحساب جوجل"
-                                    else -> "سجّل دخولك لحفظ نسخة احتياطية على حسابك"
-                                },
-                                fontSize = 12.sp,
-                                color = SalawatiColors.TextSecondary
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(SalawatiColors.Gold.copy(alpha = 0.18f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "المستوى ${rewards.level} • ${rewards.xp} نقطة • الأوسمة ${rewards.unlockedCount}/${rewards.badges.size}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SalawatiColors.Gold
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    if (prof.signedIn) {
-                        Text(
-                            text = "تسجيل الخروج",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SalawatiColors.MissedText,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onRequestSignOut)
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    } else {
-                        SettingsActionButton(
-                            text = if (signingIn) "جارٍ تسجيل الدخول…" else "تسجيل الدخول بحساب جوجل",
-                            background = Color.White,
-                            textColor = Color(0xFF1A2426),
-                            enabled = !signingIn,
-                            onClick = { launchGoogleSignIn() }
-                        )
-                    }
-                }
-            }
-
             // 2. Appearance & Themes
-            SectionHeading("المظهر والثيمات")
+            SectionHeading("المظهر والخلفية")
             GlowingCard3D(
                 modifier = Modifier.fillMaxWidth(),
                 tintColor = SalawatiColors.CardBg,
@@ -300,38 +177,48 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AppAccents.hexList.forEach { hex ->
                             val color = SalawatiColors.parseHex(hex)
                             val isSelected = state.settings.accent.equals(hex, ignoreCase = true)
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .shadow(
-                                        elevation = if (isSelected) 10.dp else 2.dp,
-                                        shape = CircleShape,
-                                        ambientColor = color,
-                                        spotColor = color
-                                    )
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .border(
-                                        width = if (isSelected) 3.dp else 1.dp,
-                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.15f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable { onSelectAccent(hex) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = AppIcons.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .shadow(
+                                            elevation = if (isSelected) 10.dp else 2.dp,
+                                            shape = CircleShape,
+                                            ambientColor = color,
+                                            spotColor = color
+                                        )
+                                        .clip(CircleShape)
+                                        .background(color)
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.15f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onSelectAccent(hex) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = AppIcons.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (hex.lowercase() in AppAccents.newHexes) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    NewBadge()
+                                } else {
+                                    Spacer(modifier = Modifier.height(16.dp))
                                 }
                             }
                         }
@@ -432,7 +319,7 @@ fun SettingsScreen(
             // Font scale for the whole app (moved here from prayer settings;
             // applied globally in MainActivity via LocalDensity, so every
             // screen, dialog and in-app banner scales by the same ratio)
-            SectionHeading("حجم خط التطبيق")
+            
             Card3D(corner = 16.dp, contentPadding = 9.dp) {
                 Text(
                     "يكبر ويصغر نصوص التطبيق كله بنفس النسبة في كل الصفحات.",
@@ -479,8 +366,131 @@ fun SettingsScreen(
                 }
             }
 
+            // More: qibla, adhan/reminders hub, Drive backup
+            SectionHeading("الصلاة والأذكار والتذكيرات")
+            Card3D(onClick = onOpenMore, corner = 16.dp, contentPadding = 9.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "المؤذن والتذكيرات والقبلة",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Black,
+                            color = SalawatiColors.TextPrimary
+                        )
+                        Text(
+                            "اتجاه القبلة، المؤذن والتذكيرات، والنسخة الاحتياطية على جوجل",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.TextSecondary
+                        )
+                    }
+                    ChevronIcon(pointsRight = false, modifier = Modifier.size(22.dp))
+                }
+            }
+
+            // 1. Google account
+            SectionHeading("الحساب والنسخ الاحتياطي")
+            GlowingCard3D(
+                modifier = Modifier.fillMaxWidth(),
+                tintColor = if (prof.signedIn) accentColor.copy(alpha = 0.14f) else SalawatiColors.CardBg,
+                glowColor = accentColor,
+                borderAlpha = 0.28f,
+                elevation = 8.dp
+            ) {
+                Column(modifier = Modifier.padding(9.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .shadow(8.dp, CircleShape, ambientColor = accentColor, spotColor = accentColor)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(accentColor, SalawatiColors.Gold.copy(alpha = 0.85f))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (prof.signedIn && prof.displayName.isNotBlank()) {
+                                Text(
+                                    text = prof.displayName.take(1),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppIcons.Person,
+                                    contentDescription = "حساب جوجل",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (prof.signedIn) prof.displayName else "تسجيل الدخول بحساب جوجل",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SalawatiColors.TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = when {
+                                    prof.signedIn && prof.email.isNotBlank() -> prof.email
+                                    prof.signedIn -> "متصل بحساب جوجل"
+                                    else -> "سجّل دخولك لحفظ نسخة احتياطية على حسابك"
+                                },
+                                fontSize = 12.sp,
+                                color = SalawatiColors.TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SalawatiColors.Gold.copy(alpha = 0.18f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "المستوى ${rewards.level} • ${rewards.xp} نقطة • الأوسمة ${rewards.unlockedCount}/${rewards.badges.size}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SalawatiColors.Gold
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (prof.signedIn) {
+                        Text(
+                            text = "تسجيل الخروج",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.MissedText,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onRequestSignOut)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    } else {
+                        SettingsActionButton(
+                            text = if (signingIn) "جارٍ تسجيل الدخول…" else "تسجيل الدخول بحساب جوجل",
+                            background = Color.White,
+                            textColor = Color(0xFF1A2426),
+                            enabled = !signingIn,
+                            onClick = { launchGoogleSignIn() }
+                        )
+                    }
+                }
+            }
+
             // 3. Google Drive backup
-            SectionHeading("النسخة الاحتياطية على حساب جوجل")
+            
             GlowingCard3D(
                 modifier = Modifier.fillMaxWidth(),
                 tintColor = SalawatiColors.CardBg,
@@ -565,7 +575,7 @@ fun SettingsScreen(
             }
 
             // 4. App update
-            SectionHeading("تحديث التطبيق")
+            SectionHeading("التحديث وحول التطبيق")
             GlowingCard3D(
                 modifier = Modifier.fillMaxWidth(),
                 tintColor = SalawatiColors.CardBg,
@@ -624,8 +634,25 @@ fun SettingsScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(20.dp))
+            Card3D(modifier = Modifier.fillMaxWidth()) {
+                ZadLogo(
+                    modifier = Modifier.fillMaxWidth(),
+                    showTagline = true
+                )
+                GoldDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Text(
+                    text = "الإصدار $currentVersion",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(modifier = Modifier.height(18.dp))
             // 5. Data
-            SectionHeading("البيانات والتطبيق")
+            SectionHeading("البيانات")
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -644,23 +671,6 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
-            Card3D(modifier = Modifier.fillMaxWidth()) {
-                ZadLogo(
-                    modifier = Modifier.fillMaxWidth(),
-                    showTagline = true
-                )
-                GoldDivider(modifier = Modifier.padding(vertical = 10.dp))
-                Text(
-                    text = "الإصدار $currentVersion",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SalawatiColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(modifier = Modifier.height(18.dp))
         }
     }
 
@@ -884,6 +894,10 @@ private fun BackgroundThemeCard(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (theme.isNew) {
+                NewBadge()
+                Spacer(modifier = Modifier.height(3.dp))
+            }
             Text(
                 text = theme.label,
                 fontSize = 11.sp,
@@ -918,6 +932,29 @@ private fun FontStepButtonSettings(text: String, enabled: Boolean, onClick: () -
             lineHeight = 24.sp,
             fontWeight = FontWeight.Black,
             color = if (enabled) Color(0xFF2A1E03) else SalawatiColors.TextMuted
+        )
+    }
+}
+
+
+@Composable
+private fun NewBadge() {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                )
+            )
+            .padding(horizontal = 7.dp, vertical = 1.dp)
+    ) {
+        Text(
+            text = "جديد",
+            fontSize = 9.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Black,
+            color = Color(0xFF2A1E03)
         )
     }
 }

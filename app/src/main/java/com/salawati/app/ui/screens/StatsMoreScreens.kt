@@ -1293,7 +1293,7 @@ fun StatsV3Screen(
         Card3D(corner = 20.dp, contentPadding = 12.dp) {
             ToggleRow3D(
                 title = "الملخص الأسبوعي",
-                subtitle = "يوصلك إشعار كل جمعة بعد العشاء بملخص صلاتك وأذكارك",
+                subtitle = "إشعار ومربع ملخص كل جمعة الصبح 9 بملخص صلاتك وأذكارك",
                 checked = state.settings.weeklySummaryEnabled,
                 onCheckedChange = onSetWeeklySummary
             )
@@ -1615,7 +1615,7 @@ fun MoreScreen(
             }
             ToggleRow3D(
                 title = "الملخص الأسبوعي",
-                subtitle = "إشعار كل جمعة بعد العشاء",
+                subtitle = "إشعار كل جمعة الصبح 9",
                 checked = state.settings.weeklySummaryEnabled,
                 onCheckedChange = onSetWeeklySummary
             )

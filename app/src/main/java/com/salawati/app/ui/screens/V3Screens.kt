@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -677,7 +678,10 @@ private fun PrayerRow3D(
         modifier = modifier,
         glow = if (isNext) SalawatiColors.GoldDeep else SalawatiColors.GlowBlue,
         corner = 18.dp,
-        contentPadding = 8.dp
+        contentPadding = 8.dp,
+        // Tapping anywhere on the prayer card opens the status chooser;
+        // the sunnah chips and check circle inside keep their own taps.
+        onClick = if (status != null) onTap else null
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -685,11 +689,7 @@ private fun PrayerRow3D(
         ) {
             RoundMedallion(kind, size = 38.dp)
             Spacer(modifier = Modifier.width(9.dp))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onTap() }
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         name,
@@ -1234,6 +1234,7 @@ private fun AdhkarReader(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 5.dp)
         ) {
             category.items.forEach { item ->
                 val left = remaining[item.id] ?: item.repeat
@@ -1244,7 +1245,7 @@ private fun AdhkarReader(
                 // big count circle beside a progress bar with done/left.
                 // The favorite heart sits at the card's bottom-left corner,
                 // outside the text, and never counts a repetition.
-                Box(modifier = Modifier.padding(bottom = 11.dp)) {
+                Box(modifier = Modifier.padding(bottom = 24.dp)) {
                     Card3D(
                         glow = if (finished) Color(0xFF0E7A4D) else SalawatiColors.GlowBlue,
                         corner = 22.dp,
@@ -1419,24 +1420,34 @@ private fun AdhkarReader(
                                 }
                             }
                         }
-                        // Room for the heart at the bottom-left corner.
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
+                    // Favorite heart as a badge riding ON the card edge:
+                    // half outside the bottom-left corner, like ALaa marked.
                     Box(
                         modifier = Modifier
                             .align(BiasAlignment(-1f, 1f)) // physical bottom-left, even in RTL
-                            .padding(start = 10.dp, bottom = 8.dp)
-                            .size(38.dp)
+                            .offset(x = (-14).dp, y = 14.dp)
+                            .size(42.dp)
+                            .shadow(
+                                10.dp, CircleShape,
+                                ambientColor = SalawatiColors.GoldDeep,
+                                spotColor = SalawatiColors.GoldDeep
+                            )
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(Color(0xFF2A4A8A), Color(0xFF12295C), Color(0xFF081A3E))
+                                )
+                            )
+                            .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.85f), CircleShape)
                             .clickable { onToggleFavorite(item.id) },
                         contentAlignment = Alignment.Center
                     ) {
                         if (favorites.contains(item.id)) {
-                            DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(24.dp))
+                            DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(25.dp))
                         } else {
-                            Text("♡", fontSize = 21.sp, color = SalawatiColors.TextSecondary)
+                            Text("♡", fontSize = 22.sp, color = SalawatiColors.Gold)
                         }
                     }
                 }

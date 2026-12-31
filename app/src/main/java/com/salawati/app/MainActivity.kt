@@ -94,6 +94,8 @@ import com.salawati.app.ui.screens.StatsV3Screen
 import com.salawati.app.ui.screens.TasbeehScreen
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.ui.theme.SalawatiTheme
+import com.salawati.app.util.DateUtils
+import java.util.Calendar
 import com.salawati.app.update.AppUpdate
 import com.salawati.app.update.UpdateCenter
 import com.salawati.app.update.UpdateNotifier
@@ -203,7 +205,9 @@ private fun SalawatiApp(
     // only exits from the home tab at the bottom of the stack.
     val backStack = remember { mutableStateListOf<Dest>(Dest.Tab(AppTab.HOME)) }
     val current: Dest = backStack.last()
+    var activePrayerSheet by remember { mutableStateOf<Prayer?>(null) }
     fun push(dest: Dest) {
+        activePrayerSheet = null
         if (backStack.last() == dest) return
         if (dest is Dest.Tab) {
             val existing = backStack.indexOf(dest)
@@ -215,10 +219,14 @@ private fun SalawatiApp(
         backStack.add(dest)
     }
     fun goBack() {
+        activePrayerSheet = null
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
     BackHandler(enabled = backStack.size > 1) { goBack() }
-    var activePrayerSheet by remember { mutableStateOf<Prayer?>(null) }
+    // Back while the prayer-status sheet is open closes only the sheet and
+    // stays on the current page (declared after the stack handler so it
+    // wins); the sheet must never linger over another screen.
+    BackHandler(enabled = activePrayerSheet != null) { activePrayerSheet = null }
     var confirmDialog by remember { mutableStateOf<ConfirmDialogState?>(null) }
 
     // Reschedule alarms whenever reminder-related settings change.
@@ -537,6 +545,62 @@ private fun SalawatiApp(
             )
         }
 
+
+        // Friday weekly summary box: first open on Friday, once that day,
+        // respecting the weekly-summary toggle. Real data for the past
+        // 7 days (excluding this morning) vs the 7 before them.
+        var showWeeklySummary by remember { mutableStateOf(false) }
+        LaunchedEffect(state.settings.weeklySummaryEnabled, state.todayKey) {
+            val prefs = context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+            val isFriday = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+            if (isFriday && state.settings.weeklySummaryEnabled &&
+                state.settings.onboardingDone &&
+                prefs.getString("last_weekly_summary_date", "") != state.todayKey
+            ) {
+                showWeeklySummary = true
+            }
+        }
+        if (showWeeklySummary) {
+            val week = weeklyStats(state, 1)
+            val prev = weeklyStats(state, 8)
+            fun dismissWeekly() {
+                context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+                    .edit().putString("last_weekly_summary_date", state.todayKey).apply()
+                showWeeklySummary = false
+            }
+            AlertDialog(
+                onDismissRequest = { dismissWeekly() },
+                containerColor = Color(0xFF0B1E47),
+                title = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Text("جمعة مباركة 🌿", fontSize = 22.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                        Text("ملخص أسبوعك في زاد", fontSize = 15.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("الصلوات: ${week[0]} من 35", fontWeight = FontWeight.Bold, color = SalawatiColors.TextPrimary)
+                        Text("أذكار الصباح: ${week[1]} من 7 أيام · المساء: ${week[2]} من 7 أيام", fontWeight = FontWeight.Bold, color = SalawatiColors.TextPrimary)
+                        Text("مجموع الأذكار والتسبيح: ${week[3]}", fontWeight = FontWeight.Bold, color = SalawatiColors.TextPrimary)
+                        Text("نقاط XP هذا الأسبوع: +${week[4]}", fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                        Text(
+                            when {
+                                week[0] > prev[0] -> "▲ صلواتك زادت ${week[0] - prev[0]} عن الأسبوع اللي فات، بارك الله فيك"
+                                week[0] < prev[0] -> "صلواتك أقل ${prev[0] - week[0]} من الأسبوع اللي فات، الأسبوع الجاي أحسن بإذن الله"
+                                else -> "نفس مستوى الأسبوع اللي فات، واصل"
+                            },
+                            fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { dismissWeekly() }) {
+                        Text("بارك الله فيك", fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                    }
+                }
+            )
+        }
+
         if (state.pendingRestoreOffer) {
             AlertDialog(
                 onDismissRequest = { vm.dismissRestoreOffer() },
@@ -585,6 +649,30 @@ private fun SalawatiApp(
     }
 }
 
+
+
+/** Past-week stats for the Friday summary: prayed, sabah, masaa, dhikr, XP. */
+private fun weeklyStats(
+    state: com.salawati.app.ui.UiState,
+    fromOffset: Int
+): IntArray {
+    var prayed = 0; var sabah = 0; var masaa = 0; var dhikr = 0; var xp = 0
+    for (i in fromOffset until fromOffset + 7) {
+        val key = DateUtils.addDaysToKey(state.todayKey, -i)
+        val day = state.data[key].orEmpty()
+        val done = day.values.count { it == "jamaa" || it == "alone" }
+        prayed += done
+        if (done == 5) xp += 25
+        day.values.forEach { if (it == "jamaa") xp += 20 else if (it == "alone") xp += 10 }
+        xp += (state.sunnah[key]?.size ?: 0) * 5
+        if (state.adhkarDone[key]?.contains("morning") == true) sabah++
+        if (state.adhkarDone[key]?.contains("evening") == true) masaa++
+        dhikr += state.dhikrCounts[key]?.values?.sum() ?: 0
+        xp += state.settings.xpGrantKeys.count { it.startsWith("dhikr:$key:") } * 10
+        xp += state.settings.xpGrantKeys.count { it.startsWith("adhkar-category:$key:") } * 25
+    }
+    return intArrayOf(prayed, sabah, masaa, dhikr, xp)
+}
 
 @Composable
 private fun UpdateTopBanner(onMessage: (String) -> Unit) {

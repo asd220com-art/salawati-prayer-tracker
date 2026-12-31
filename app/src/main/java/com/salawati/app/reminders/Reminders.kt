@@ -243,7 +243,7 @@ object ReminderScheduler {
             alarmManager(context).cancel(pending)
             return
         }
-        setAlarm(context, nextFridayAt(20, 0), pending)
+        setAlarm(context, nextFridayAt(9, 0), pending)
     }
 
     private fun nextDailyAt(hour: Int, minute: Int): Long {
