@@ -876,6 +876,8 @@ fun AdhkarScreen(
     onToggleFavoriteCategory: (String) -> Unit = {},
     onIncrementDhikr: (String) -> Unit,
     onDhikrCompleted: (String, String) -> Unit = { _, _ -> },
+    onAdhkarProgress: (String, String, Int) -> Unit = { _, _, _ -> },
+    onResetAdhkar: (String) -> Unit = {},
     onSetReminder: (Boolean) -> Unit,
     onSetReminderTimes: (String, String) -> Unit = { _, _ -> },
     onBackFromReader: (() -> Unit)? = null
@@ -1108,6 +1110,10 @@ fun AdhkarScreen(
                 AdhkarReader(
                     category = selected,
                     alreadyDone = state.adhkarDone[state.todayKey]?.contains(selected.id) == true,
+                    savedProgress = state.adhkarProgress["${state.todayKey}|${selected.id}"]
+                        ?: emptyMap(),
+                    onProgress = { itemId, done -> onAdhkarProgress(selected.id, itemId, done) },
+                    onReset = { onResetAdhkar(selected.id) },
                     onIncrementDhikr = onIncrementDhikr,
                     onDhikrCompleted = { itemId -> onDhikrCompleted(selected.id, itemId) },
                     onComplete = { onCompleteCategory(selected.id) },
@@ -1221,15 +1227,32 @@ private fun AdhkarReminderSettingsCard(
 private fun AdhkarReader(
     category: AdhkarCategory,
     alreadyDone: Boolean,
+    savedProgress: Map<String, Int> = emptyMap(),
+    onProgress: (String, Int) -> Unit = { _, _ -> },
+    onReset: () -> Unit = {},
     onIncrementDhikr: (String) -> Unit,
     onDhikrCompleted: (String) -> Unit = {},
     onComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    // Counters restore from today's saved progress: leaving the reader
+    // or the app and coming back keeps every count where it stopped.
+    // A category finished before this persistence existed (alreadyDone
+    // with no saved progress) still opens fully completed.
     val remaining = remember(category.id) {
         mutableStateMapOf<String, Int>().apply {
-            category.items.forEach { put(it.id, it.repeat) }
+            category.items.forEach { item ->
+                val savedDone = savedProgress[item.id]
+                put(
+                    item.id,
+                    when {
+                        savedDone != null -> (item.repeat - savedDone).coerceIn(0, item.repeat)
+                        alreadyDone -> 0
+                        else -> item.repeat
+                    }
+                )
+            }
         }
     }
     var completed by remember(category.id) { mutableStateOf(alreadyDone) }
@@ -1240,6 +1263,7 @@ private fun AdhkarReader(
     val doneCount = category.items.count { (remaining[it.id] ?: it.repeat) <= 0 }
 
     fun resetAll() {
+        onReset()
         category.items.forEach { remaining[it.id] = it.repeat }
         completed = false
         showCompletionDialog = false
@@ -1300,6 +1324,7 @@ private fun AdhkarReader(
                         onClick = {
                             if (left > 0) {
                                 remaining[item.id] = left - 1
+                                onProgress(item.id, item.repeat - (left - 1))
                                 item.formulaId?.let { onIncrementDhikr(it) }
                                 vibrate(context, if (left - 1 == 0) 90 else 18)
                                 if (left - 1 == 0) {

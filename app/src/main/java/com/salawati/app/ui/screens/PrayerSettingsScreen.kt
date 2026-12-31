@@ -528,6 +528,42 @@ fun PrayerSettingsScreen(
             )
         }
 
+        /* ---------- pre-prayer reminder ---------- */
+        SectionTitle3D("تنبيه اقتراب الصلاة")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            ToggleRow3D(
+                title = "اقترب وقت الصلاة",
+                subtitle = "إشعار قبل كل صلاة بالدقائق اللي تختارها، وبيحترم مفاتيح أذان كل صلاة",
+                checked = settings.prePrayerReminderEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(prePrayerReminderEnabled = enabled) }
+                }
+            )
+            if (settings.prePrayerReminderEnabled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "ينبهك قبل الصلاة بـ:",
+                    color = SalawatiColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(modifier = Modifier.height(7.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 15, 20, 30).forEach { minutes ->
+                        Chip3D(
+                            text = "$minutes دقيقة",
+                            selected = settings.prePrayerReminderMinutes == minutes
+                        ) {
+                            onUpdateSettings {
+                                it.copy(prePrayerReminderMinutes = minutes)
+                            }
+                            onShowToast("هيوصلك تنبيه قبل كل صلاة بـ $minutes دقيقة")
+                        }
+                    }
+                }
+            }
+        }
+
         /* ---------- Fajr-only muezzin sound ---------- */
         SectionTitle3D("صوت أذان الفجر")
         Card3D(corner = 20.dp, contentPadding = 11.dp) {

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.salawati.app.ui.theme.LocalZadCardPalette
 import com.salawati.app.ui.theme.SalawatiColors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -60,6 +61,7 @@ fun Card3D(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(corner)
+    val palette = LocalZadCardPalette.current
     var m = modifier
         .shadow(
             elevation = 12.dp,
@@ -73,9 +75,9 @@ fun Card3D(
             // visible behind/through the cards instead of being hidden.
             Brush.linearGradient(
                 listOf(
-                    SalawatiColors.NavyCardTop.copy(alpha = 0.88f),
-                    SalawatiColors.NavyCardMid.copy(alpha = 0.92f),
-                    SalawatiColors.NavyCardBottom.copy(alpha = 0.96f)
+                    palette.top.copy(alpha = 0.88f),
+                    palette.mid.copy(alpha = 0.92f),
+                    palette.bottom.copy(alpha = 0.96f)
                 )
             )
         )
@@ -160,6 +162,7 @@ fun MedallionIcon(
     iconSize: Dp = 42.dp
 ) {
     val shape = RoundedCornerShape(18.dp)
+    val palette = LocalZadCardPalette.current
     Box(
         modifier = modifier
             .size(size)
@@ -171,7 +174,7 @@ fun MedallionIcon(
             .clip(shape)
             .background(
                 Brush.radialGradient(
-                    listOf(Color(0xFF33599F), SalawatiColors.NavyCardMid, Color(0xFF081630))
+                    listOf(palette.top, palette.mid, palette.bottom)
                 )
             )
             .border(1.1.dp, SalawatiColors.Gold.copy(alpha = 0.85f), shape),

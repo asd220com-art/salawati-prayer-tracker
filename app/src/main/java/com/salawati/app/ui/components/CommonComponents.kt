@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.salawati.app.ui.theme.LocalZadCardPalette
 import com.salawati.app.ui.theme.SalawatiColors
 
 @Composable
@@ -248,12 +249,25 @@ fun GlowingCard3D(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val surfaceBrush = Brush.verticalGradient(
-        listOf(
-            tintColor.copy(alpha = (tintColor.alpha + 0.05f).coerceAtMost(0.95f)),
-            tintColor.copy(alpha = (tintColor.alpha - 0.01f).coerceAtLeast(0.03f))
+    // Card surface follows the chosen background + accent palette;
+    // an explicit strong tint (alpha > 0.2) still wins over it.
+    val palette = LocalZadCardPalette.current
+    val surfaceBrush = if (tintColor.alpha > 0.2f) {
+        Brush.verticalGradient(
+            listOf(
+                tintColor.copy(alpha = (tintColor.alpha + 0.05f).coerceAtMost(0.95f)),
+                tintColor.copy(alpha = (tintColor.alpha - 0.01f).coerceAtLeast(0.03f))
+            )
         )
-    )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                palette.top.copy(alpha = 0.82f),
+                palette.mid.copy(alpha = 0.88f),
+                palette.bottom.copy(alpha = 0.93f)
+            )
+        )
+    }
     val borderBrush = Brush.verticalGradient(
         listOf(
             glowColor.copy(alpha = (borderAlpha + 0.18f).coerceAtMost(0.75f)),

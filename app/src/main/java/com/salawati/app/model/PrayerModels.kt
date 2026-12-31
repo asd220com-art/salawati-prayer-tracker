@@ -208,7 +208,9 @@ data class BackupEntry(
     val qadaDone: Map<String, Int> = emptyMap(),
     val qadaLog: List<String> = emptyList(),
     val dhikrCounts: Map<String, Map<String, Int>> = emptyMap(),
-    val adhkarDone: Map<String, Set<String>> = emptyMap()
+    val adhkarDone: Map<String, Set<String>> = emptyMap(),
+    /** "date|categoryId" -> itemId -> repetitions done (v4.12, additive). */
+    val adhkarProgress: Map<String, Map<String, Int>> = emptyMap()
 )
 
 /** A user-defined daily reminder (Prayer Settings → «تذكيراتك الخاصة»). */
@@ -278,6 +280,12 @@ data class AppSettings(
     // categories (heart on the category card, outside the reader).
     val adhanVolumePercent: Int = 100,
     val favoriteCategories: Set<String> = emptySet(),
+    // v4.12 (additive): «جديد» badges the user already used once,
+    // e.g. "bg:emerald_ornament" / "accent:#2fbf8f"; badge hides after.
+    val seenNewItems: Set<String> = emptySet(),
+    // v4.12 (additive): «اقترب وقت الصلاة» reminder, minutes before.
+    val prePrayerReminderEnabled: Boolean = true,
+    val prePrayerReminderMinutes: Int = 10,
     val bonusXp: Int = 0,
     val xpGrantKeys: Set<String> = emptySet()
 ) {
@@ -300,7 +308,10 @@ data class AppPayload(
     val backups: List<BackupEntry> = emptyList(),
     // v3 additions; kept under extra JSON keys so old backups still parse.
     val dhikrCounts: Map<String, Map<String, Int>> = emptyMap(),
-    val adhkarDone: Map<String, Set<String>> = emptyMap()
+    val adhkarDone: Map<String, Set<String>> = emptyMap(),
+    /** "date|categoryId" -> itemId -> repetitions done, so leaving the
+     * reader or the app never resets an adhkar counter (v4.12). */
+    val adhkarProgress: Map<String, Map<String, Int>> = emptyMap()
 )
 
 enum class DhikrFormula(val id: String, val label: String) {

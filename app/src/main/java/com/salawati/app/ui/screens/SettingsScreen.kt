@@ -213,7 +213,8 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                if (hex.lowercase() in AppAccents.newHexes) {
+                                if (hex.lowercase() in AppAccents.newHexes &&
+                                    "accent:${hex.lowercase()}" !in state.settings.seenNewItems) {
                                     Spacer(modifier = Modifier.height(3.dp))
                                     NewBadge()
                                 } else {
@@ -246,6 +247,8 @@ fun SettingsScreen(
                             BackgroundThemeCard(
                                 theme = theme,
                                 selected = selected,
+                                showNewBadge = theme.isNew &&
+                                    "bg:${theme.id}" !in state.settings.seenNewItems,
                                 accentColor = accentColor,
                                 patternPercent = state.settings.backgroundPatternPercent,
                                 onClick = { onSelectBackground(theme) }
@@ -822,6 +825,7 @@ private fun SettingsActionButton(
 private fun BackgroundThemeCard(
     theme: BackgroundTheme,
     selected: Boolean,
+    showNewBadge: Boolean = theme.isNew,
     accentColor: Color,
     patternPercent: Int = 50,
     onClick: () -> Unit
@@ -894,7 +898,7 @@ private fun BackgroundThemeCard(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (theme.isNew) {
+            if (showNewBadge) {
                 NewBadge()
                 Spacer(modifier = Modifier.height(3.dp))
             }

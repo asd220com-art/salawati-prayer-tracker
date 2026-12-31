@@ -52,6 +52,7 @@ class PrayerStorage(context: Context) {
             root.put("sunnah", mapOfSetsToJson(p.sunnah))
             root.put("dhikrCounts", mapOfIntMapsToJson(p.dhikrCounts))
             root.put("adhkarDone", mapOfSetsToJson(p.adhkarDone))
+            root.put("adhkarProgress", mapOfIntMapsToJson(p.adhkarProgress))
 
             val st = JSONObject()
             st.put("accent", p.settings.accent)
@@ -130,6 +131,11 @@ class PrayerStorage(context: Context) {
             val favCatArr = JSONArray()
             p.settings.favoriteCategories.forEach { favCatArr.put(it) }
             st.put("favoriteCategories", favCatArr)
+            val seenArr = JSONArray()
+            p.settings.seenNewItems.forEach { seenArr.put(it) }
+            st.put("seenNewItems", seenArr)
+            st.put("prePrayerReminderEnabled", p.settings.prePrayerReminderEnabled)
+            st.put("prePrayerReminderMinutes", p.settings.prePrayerReminderMinutes)
             st.put("bonusXp", p.settings.bonusXp)
             val xpArr = JSONArray()
             p.settings.xpGrantKeys.forEach { xpArr.put(it) }
@@ -152,6 +158,7 @@ class PrayerStorage(context: Context) {
                 bo.put("qadaLog", bql)
                 bo.put("dhikrCounts", mapOfIntMapsToJson(b.dhikrCounts))
                 bo.put("adhkarDone", mapOfSetsToJson(b.adhkarDone))
+                bo.put("adhkarProgress", mapOfIntMapsToJson(b.adhkarProgress))
                 bks.put(bo)
             }
             root.put("backups", bks)
@@ -240,6 +247,9 @@ class PrayerStorage(context: Context) {
                         backgroundPatternPercent = stObj.optInt("backgroundPatternPercent", 50).coerceIn(0, 100),
                         adhanVolumePercent = stObj.optInt("adhanVolumePercent", 100).coerceIn(0, 100),
                         favoriteCategories = jsonToStringList(stObj.optJSONArray("favoriteCategories")).toSet(),
+                        seenNewItems = jsonToStringList(stObj.optJSONArray("seenNewItems")).toSet(),
+                        prePrayerReminderEnabled = stObj.optBoolean("prePrayerReminderEnabled", true),
+                        prePrayerReminderMinutes = stObj.optInt("prePrayerReminderMinutes", 10).coerceIn(1, 60),
                         bonusXp = stObj.optInt("bonusXp", 0).coerceAtLeast(0),
                         xpGrantKeys = jsonToStringList(stObj.optJSONArray("xpGrantKeys")).toSet()
                     )
@@ -251,7 +261,8 @@ class PrayerStorage(context: Context) {
                         settings = settings,
                         backups = backups,
                         dhikrCounts = jsonToMapOfIntMaps(o.optJSONObject("dhikrCounts")),
-                        adhkarDone = jsonToMapOfSets(o.optJSONObject("adhkarDone"))
+                        adhkarDone = jsonToMapOfSets(o.optJSONObject("adhkarDone")),
+                        adhkarProgress = jsonToMapOfIntMaps(o.optJSONObject("adhkarProgress"))
                     )
                 } else {
                     val dataMap = jsonToMapOfMaps(o)
@@ -425,7 +436,8 @@ class PrayerStorage(context: Context) {
                         qadaDone = jsonToIntMap(bo.optJSONObject("qadaDone")),
                         qadaLog = jsonToStringList(bo.optJSONArray("qadaLog")),
                         dhikrCounts = jsonToMapOfIntMaps(bo.optJSONObject("dhikrCounts")),
-                        adhkarDone = jsonToMapOfSets(bo.optJSONObject("adhkarDone"))
+                        adhkarDone = jsonToMapOfSets(bo.optJSONObject("adhkarDone")),
+                        adhkarProgress = jsonToMapOfIntMaps(bo.optJSONObject("adhkarProgress"))
                     )
                 )
             }

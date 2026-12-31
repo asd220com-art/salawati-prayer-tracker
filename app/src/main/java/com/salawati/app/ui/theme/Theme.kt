@@ -8,6 +8,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.PrayerStatus
 import java.io.File
 
@@ -109,6 +111,43 @@ object SalawatiColors {
     }
 }
 
+/** Card gradient derived from the chosen background + app accent, so
+ * the boxes recolor with the theme instead of staying fixed navy. */
+data class ZadCardPalette(val top: Color, val mid: Color, val bottom: Color)
+
+val LocalZadCardPalette = staticCompositionLocalOf {
+    ZadCardPalette(SalawatiColors.NavyCardTop, SalawatiColors.NavyCardMid, SalawatiColors.NavyCardBottom)
+}
+
+private fun blendColors(a: Color, b: Color, fractionOfB: Float): Color {
+    val f = fractionOfB.coerceIn(0f, 1f)
+    return Color(
+        red = a.red + (b.red - a.red) * f,
+        green = a.green + (b.green - a.green) * f,
+        blue = a.blue + (b.blue - a.blue) * f,
+        alpha = 1f
+    )
+}
+
+fun zadCardPalette(accent: Color, bg: BackgroundTheme): ZadCardPalette {
+    val bgTop = Color(bg.topColorHex)
+    val bgBottom = Color(bg.bottomColorHex)
+    val ornament = Color(bg.patternColorHex)
+    // Background hue carries the card, accent/ornament tint it; the
+    // royal-navy defaults stay close to the previous identity.
+    return ZadCardPalette(
+        top = blendColors(
+            blendColors(SalawatiColors.NavyCardTop, bgTop, 0.55f), accent, 0.16f
+        ),
+        mid = blendColors(
+            blendColors(SalawatiColors.NavyCardMid, bgTop, 0.45f), ornament, 0.14f
+        ),
+        bottom = blendColors(
+            blendColors(SalawatiColors.NavyCardBottom, bgBottom, 0.60f), accent, 0.08f
+        )
+    )
+}
+
 /** Decodes the embedded Noto Kufi Arabic subset to cache once per install. */
 private fun zadFontFamily(context: Context): FontFamily {
     return try {
@@ -134,6 +173,7 @@ private fun zadFontFamily(context: Context): FontFamily {
 @Composable
 fun SalawatiTheme(
     accentColor: Color,
+    bgTheme: BackgroundTheme = BackgroundTheme.ISLAMIC_NIGHT,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -169,6 +209,7 @@ fun SalawatiTheme(
     ) {
         // Bare Text() calls inherit the Zad font family from here.
         CompositionLocalProvider(
+            LocalZadCardPalette provides zadCardPalette(accentColor, bgTheme),
             LocalTextStyle provides TextStyle(
                 fontFamily = family,
                 color = SalawatiColors.TextPrimary

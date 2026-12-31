@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 BackgroundTheme.fromId(state.settings.backgroundTheme)
             }
 
-            SalawatiTheme(accentColor = accentColor) {
+            SalawatiTheme(accentColor = accentColor, bgTheme = bgTheme) {
                 val baseDensity = LocalDensity.current
                 val scaledDensity = remember(baseDensity, state.settings.fontScalePercent) {
                     Density(
@@ -164,6 +164,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vmRef?.refreshTodayIfNeeded()
+        // Returning from background re-checks for an update right away
+        // (throttled inside), instead of waiting for the hourly alarm.
+        UpdateCenter.checkOnOpen(applicationContext)
+        UpdateScheduler.schedule(applicationContext)
     }
 }
 
@@ -296,6 +300,8 @@ private fun SalawatiApp(
                         onToggleFavoriteCategory = vm::toggleFavoriteCategory,
                         onIncrementDhikr = { vm.incrementDhikr(it) },
                         onDhikrCompleted = { catId, itemId -> vm.awardDhikrXp(catId, itemId) },
+                        onAdhkarProgress = { catId, itemId, done -> vm.setAdhkarProgress(catId, itemId, done) },
+                        onResetAdhkar = vm::resetAdhkarCategory,
                         onSetReminder = vm::setAdhkarReminder,
                         onSetReminderTimes = { morning, evening ->
                             vm.updateSettings {
@@ -443,7 +449,9 @@ private fun SalawatiApp(
                             onCompleteCategory = vm::completeAdhkar,
                             onToggleFavoriteCategory = vm::toggleFavoriteCategory,
                             onIncrementDhikr = { vm.incrementDhikr(it) },
-                        onDhikrCompleted = { catId, itemId -> vm.awardDhikrXp(catId, itemId) },
+                            onDhikrCompleted = { catId, itemId -> vm.awardDhikrXp(catId, itemId) },
+                            onAdhkarProgress = { catId, itemId, done -> vm.setAdhkarProgress(catId, itemId, done) },
+                            onResetAdhkar = vm::resetAdhkarCategory,
                             onSetReminder = vm::setAdhkarReminder,
                             onSetReminderTimes = { morning, evening ->
                                 vm.updateSettings {

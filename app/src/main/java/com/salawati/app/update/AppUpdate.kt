@@ -60,10 +60,11 @@ object AppUpdate {
     const val WHATS_NEW_TITLE = "ما الجديد في زاد؟"
 
     const val WHATS_NEW_TEXT =
-        "• الأذان بقى في وقته بس: مفيش أذان ولا إشعار لصلاة فات وقتها لما تفتح التطبيق، والإشعار بيظهر من فوق وانت بتستخدم التليفون في وقت الصلاة نفسه.\n" +
-            "• شريط جديد في إعدادات الصلاة للتحكم في حجم صوت الأذان براحتك، وبيسري على الصوت الافتراضي وصوت المؤذن وصوت الفجر.\n" +
-            "• القلب بقى بره على مربع تصنيف الذكر في صفحة الأذكار، ودوسه بيثبّت التصنيف فوق في أول الصفحة.\n" +
-            "• الخلفيات بقت مختلفة في الشكل فعلاً، كل خلفية بنقشها: نجوم ثمانية، موجات، أهلّة، بتلات، سداسيات، أشعة فجر وغيرها."
+        "• التحديث بقى يوصلك لوحده: فحص في الخلفية كل ساعة وفحص أول ما تفتح البرنامج أو ترجع له، وإشعار على طول لو في نسخة جديدة، والتنزيل بيكمل لو طلعت من البرنامج.\n" +
+            "• تنبيه جديد «اقترب وقت الصلاة» من إعدادات الصلاة: اختر ينبهك قبلها بـ 5 أو 10 أو 15 أو 20 أو 30 دقيقة.\n" +
+            "• عدّادات الأذكار بقت محفوظة: لو طلعت من التطبيق أو رجعت لورا هتلاقي العدّاد زي ما سبته، مش بيتصفّر من الأول.\n" +
+            "• لون المربعات بقى يتغير مع الخلفية ولون التطبيق اللي تختارهم.\n" +
+            "• كلمة «جديد» على الخلفية أو اللون بتختفي بعد ما تختاره أول مرة."
 
     fun currentVersion(context: Context): String {
         return try {
@@ -387,12 +388,17 @@ object UpdateCenter {
         kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()
     )
 
-    /** Automatic check on app open, throttled to once per 30 minutes. */
+    /**
+     * Automatic check on app open and on resume from background,
+     * throttled to once per 5 minutes. A found update shows the top
+     * banner at once and posts the shade notification too (once per
+     * version), so the user never needs the settings check button.
+     */
     fun checkOnOpen(context: Context) {
         currentAppContext = context.applicationContext
         val prefs = context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
         val last = prefs.getLong("last_update_check", 0L)
-        if (System.currentTimeMillis() - last < 30 * 60 * 1000L) return
+        if (System.currentTimeMillis() - last < 5 * 60 * 1000L) return
         prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
         check(context, manual = false, onMessage = {})
     }
@@ -421,6 +427,17 @@ object UpdateCenter {
                 val newer = found.versionCode > currentCode ||
                     (found.versionCode == 0 && AppUpdate.isNewer(found.version, currentName))
                 if (newer) {
+                    if (!manual && found.versionCode > 0) {
+                        val prefs = appContext.getSharedPreferences(
+                            "salawati_prefs", Context.MODE_PRIVATE
+                        )
+                        if (prefs.getInt("last_notified_update_code", 0) != found.versionCode) {
+                            prefs.edit()
+                                .putInt("last_notified_update_code", found.versionCode)
+                                .apply()
+                            UpdateNotifier.notifyAvailable(appContext, found.version)
+                        }
+                    }
                     if (manual || found.version != dismissedVersion) {
                         release = found
                         downloadedFile = null

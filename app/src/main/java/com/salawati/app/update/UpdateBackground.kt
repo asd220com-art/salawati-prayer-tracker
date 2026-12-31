@@ -25,7 +25,10 @@ import java.io.File
  * once the installed version catches up (after the update is installed).
  */
 object UpdateNotifier {
-    const val CHANNEL_ID = "zad_updates"
+    // v2 channel: HIGH importance so a new-version notice actually
+    // pops up; the old DEFAULT channel could sit silently in the shade
+    // (and a created channel's importance cannot be raised in code).
+    const val CHANNEL_ID = "zad_updates_v2"
     const val ID_AVAILABLE = 9101
     const val ID_PROGRESS = 9102
     const val ID_DOWNLOADED = 9103
@@ -41,7 +44,7 @@ object UpdateNotifier {
                 NotificationChannel(
                     CHANNEL_ID,
                     "تحديثات زاد",
-                    NotificationManager.IMPORTANCE_DEFAULT
+                    NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "إشعار عند توفر نسخة جديدة من زاد واكتمال تحميلها"
                 }
@@ -73,7 +76,9 @@ object UpdateNotifier {
         val notification = baseBuilder(context)
             .setContentTitle("في نسخة جديدة من زاد: $version")
             .setContentText("دوس عشان تحمّلها وتثبّتها من جوه البرنامج")
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
         try {
             manager(context).notify(ID_AVAILABLE, notification)
@@ -148,12 +153,15 @@ object UpdateNotifier {
 
 /**
  * Periodic background check with AlarmManager (no extra library): an
- * inexact alarm roughly every 3 hours. Android may defer it in Doze, so
- * the notification can arrive later than the release, never instantly.
+ * inexact alarm roughly every hour, plus a check on every app open /
+ * resume (throttled in UpdateCenter). Android may still defer the
+ * alarm in Doze or under battery restriction, and a force-stopped app
+ * runs nothing until opened again, so the notice can arrive later
+ * than the release — but never waits for a manual settings check.
  */
 object UpdateScheduler {
     const val ACTION_CHECK = "com.salawati.app.ACTION_UPDATE_CHECK"
-    private const val INTERVAL_MS = 3L * 60L * 60L * 1000L
+    private const val INTERVAL_MS = 60L * 60L * 1000L
 
     fun schedule(context: Context, delayMs: Long = INTERVAL_MS) {
         try {

@@ -28,6 +28,7 @@ import java.util.Locale
 
 object ReminderScheduler {
     const val ACTION_ADHAN = "com.salawati.app.ADHAN"
+    const val ACTION_PRE_PRAYER = "com.salawati.app.PRE_PRAYER_REMINDER"
     const val ACTION_SALAWAT = "com.salawati.app.SALAWAT"
     const val ACTION_ADHKAR = "com.salawati.app.ADHKAR_REMINDER"
     const val ACTION_WEEKLY = "com.salawati.app.WEEKLY_SUMMARY"
@@ -37,6 +38,7 @@ object ReminderScheduler {
     const val ACTION_STOP_ADHAN = "com.salawati.app.STOP_ADHAN"
     const val EXTRA_PRAYER = "prayer_id"
     const val EXTRA_TRIGGER_AT = "trigger_at"
+    const val EXTRA_PRAYER_AT = "prayer_at"
     const val EXTRA_KIND = "kind"
     const val EXTRA_CUSTOM_ID = "custom_id"
 
@@ -44,6 +46,7 @@ object ReminderScheduler {
     //   adhan 1000..1004, salawat 2000, adhkar 2100/2101, weekly 2200,
     //   wird 2300/2301, kahf 2400, custom 10000..10999 (derived from id).
     private const val REQ_ADHAN_BASE = 1000
+    private const val REQ_PRE_PRAYER_BASE = 1100
     private const val REQ_SALAWAT = 2000
     private const val REQ_ADHKAR_MORNING = 2100
     private const val REQ_ADHKAR_EVENING = 2101
@@ -70,6 +73,7 @@ object ReminderScheduler {
     fun scheduleAll(context: Context, settings: AppSettings) {
         ensureChannels(context)
         scheduleAdhan(context, settings)
+        schedulePrePrayer(context, settings)
         scheduleSalawat(context, settings)
         scheduleAdhkar(context, settings)
         scheduleWird(context, settings)
@@ -109,12 +113,14 @@ object ReminderScheduler {
         action: String,
         requestCode: Int,
         extras: Map<String, String> = emptyMap(),
-        triggerAt: Long = 0L
+        triggerAt: Long = 0L,
+        prayerAt: Long = 0L
     ): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             this.action = action
             extras.forEach { (k, v) -> putExtra(k, v) }
             if (triggerAt > 0L) putExtra(EXTRA_TRIGGER_AT, triggerAt)
+            if (prayerAt > 0L) putExtra(EXTRA_PRAYER_AT, prayerAt)
         }
         return PendingIntent.getBroadcast(
             context,
@@ -146,6 +152,39 @@ object ReminderScheduler {
                 triggerAt = at
             )
             if (!settings.prayerNotificationsEnabled || !settings.adhanOn(prayer.id)) {
+                alarmManager(context).cancel(pending)
+                return@forEachIndexed
+            }
+            setAlarm(context, at, pending)
+        }
+    }
+
+    /**
+     * «اقترب وقت الصلاة»: one alarm per prayer, [prePrayerReminderMinutes]
+     * before its time (manual times win, like the adhan). Respects the
+     * master prayer-notifications switch and each prayer's adhan switch.
+     * Never armed in the past, so a passed prayer cannot burst late.
+     */
+    fun schedulePrePrayer(context: Context, settings: AppSettings) {
+        val now = System.currentTimeMillis()
+        val todayKey = DateUtils.todayKey()
+        val today = PrayerTimes.forDate(todayKey, settings)
+        val tomorrow by lazy {
+            PrayerTimes.forDate(DateUtils.addDaysToKey(todayKey, 1), settings)
+        }
+        val beforeMs = settings.prePrayerReminderMinutes.coerceIn(1, 60) * 60_000L
+        Prayer.entries.forEachIndexed { idx, prayer ->
+            var prayerAt = today.timeOf(prayer)
+            if (prayerAt - beforeMs <= now) prayerAt = tomorrow.timeOf(prayer)
+            val at = prayerAt - beforeMs
+            val pending = broadcast(
+                context, ACTION_PRE_PRAYER, REQ_PRE_PRAYER_BASE + idx,
+                mapOf(EXTRA_PRAYER to prayer.id),
+                triggerAt = at, prayerAt = prayerAt
+            )
+            if (!settings.prePrayerReminderEnabled ||
+                !settings.prayerNotificationsEnabled || !settings.adhanOn(prayer.id)
+            ) {
                 alarmManager(context).cancel(pending)
                 return@forEachIndexed
             }
@@ -330,14 +369,24 @@ object ReminderScheduler {
             vibrationPattern = longArrayOf(0, 500, 250, 500, 250, 800)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
+        val prePrayer = NotificationChannel(
+            CHANNEL_PRE_PRAYER, "اقتراب وقت الصلاة", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "تنبيه قبل دخول وقت الصلاة بالدقائق التي تختارها"
+            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), null)
+            enableVibration(true)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
         nm.createNotificationChannel(adhan)
         nm.createNotificationChannel(adhanCustom)
         nm.createNotificationChannel(reminders)
+        nm.createNotificationChannel(prePrayer)
     }
 
     const val CHANNEL_ADHAN = "adhan"
     const val CHANNEL_ADHAN_CUSTOM = "adhan_custom"
     const val CHANNEL_REMINDERS = "reminders"
+    const val CHANNEL_PRE_PRAYER = "pre_prayer"
 }
 
 class ReminderReceiver : BroadcastReceiver() {
@@ -395,6 +444,41 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 ReminderScheduler.scheduleAdhan(context, settings)
                 ZadWidgetProvider.refreshAll(context, settings)
+            }
+            ReminderScheduler.ACTION_PRE_PRAYER -> {
+                val prayer = Prayer.fromId(intent.getStringExtra(ReminderScheduler.EXTRA_PRAYER))
+                val intended = intent.getLongExtra(ReminderScheduler.EXTRA_TRIGGER_AT, 0L)
+                val prayerAt = intent.getLongExtra(ReminderScheduler.EXTRA_PRAYER_AT, 0L)
+                val now = System.currentTimeMillis()
+                // Same anti-burst guard as the adhan: a reminder the
+                // system deferred past its moment is dropped silently,
+                // never announced late for a prayer already entered.
+                val punctual = intended > 0L && prayerAt > now &&
+                    now >= intended - 60_000L && now <= intended + 2 * 60_000L
+                if (prayer != null && punctual && settings.prePrayerReminderEnabled &&
+                    settings.prayerNotificationsEnabled && settings.adhanOn(prayer.id)
+                ) {
+                    val prefs = context.getSharedPreferences(
+                        "zad_adhan_guard", Context.MODE_PRIVATE
+                    )
+                    val key = "pre_${prayer.id}_${intended / 60_000L}"
+                    if (!prefs.getBoolean(key, false)) {
+                        prefs.edit().putBoolean(key, true).apply()
+                        val remainingMin =
+                            ((prayerAt - now + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                        notify(
+                            context,
+                            id = 3050 + prayer.ordinal,
+                            channel = ReminderScheduler.CHANNEL_PRE_PRAYER,
+                            title = "اقترب وقت صلاة ${prayer.arabicName}",
+                            text = "باقي $remainingMin دقيقة على صلاة ${prayer.arabicName}، " +
+                                "استعد وتوضأ على مهلك",
+                            alarmSound = false,
+                            vibrate = true
+                        )
+                    }
+                }
+                ReminderScheduler.schedulePrePrayer(context, settings)
             }
             ReminderScheduler.ACTION_SALAWAT -> {
                 if (settings.salawatEnabled && !ReminderScheduler.isQuietHour(settings)) {

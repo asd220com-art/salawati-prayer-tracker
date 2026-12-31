@@ -36,6 +36,7 @@ data class UiState(
     val sunnah: Map<String, Set<String>> = emptyMap(),
     val dhikrCounts: Map<String, Map<String, Int>> = emptyMap(),
     val adhkarDone: Map<String, Set<String>> = emptyMap(),
+    val adhkarProgress: Map<String, Map<String, Int>> = emptyMap(),
     val settings: AppSettings = AppSettings(),
     val backups: List<BackupEntry> = emptyList(),
     val statsPeriod: StatsPeriod = StatsPeriod.ALL,
@@ -65,6 +66,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             sunnah = p.sunnah,
             dhikrCounts = p.dhikrCounts,
             adhkarDone = p.adhkarDone,
+            adhkarProgress = p.adhkarProgress,
             settings = p.settings,
             backups = p.backups,
             saveVerified = if (p.settings.lastSave.isNotBlank()) true else null,
@@ -255,6 +257,37 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    /**
+     * Persist one adhkar card's repetitions done today, so leaving the
+     * reader, switching tabs or closing the app never resets the counter.
+     */
+    fun setAdhkarProgress(categoryId: String, itemId: String, doneReps: Int) {
+        val key = "${_state.value.todayKey}|$categoryId"
+        _state.update { st ->
+            val all = st.adhkarProgress.toMutableMap()
+            val cat = (all[key] ?: emptyMap()).toMutableMap()
+            if (doneReps <= 0) cat.remove(itemId) else cat[itemId] = doneReps
+            if (cat.isEmpty()) all.remove(key) else all[key] = cat
+            st.copy(adhkarProgress = all)
+        }
+        persist()
+    }
+
+    /** «تصفير الأذكار»: clear today's saved progress for one category. */
+    fun resetAdhkarCategory(categoryId: String) {
+        val today = _state.value.todayKey
+        _state.update { st ->
+            val progress = st.adhkarProgress.toMutableMap()
+            progress.remove("$today|$categoryId")
+            val done = st.adhkarDone.toMutableMap()
+            val day = (done[today] ?: emptySet()).toMutableSet()
+            day.remove(categoryId)
+            if (day.isEmpty()) done.remove(today) else done[today] = day
+            st.copy(adhkarProgress = progress, adhkarDone = done)
+        }
+        persist()
+    }
+
     fun toggleFavoriteAdhkar(itemId: String) {
         _state.update { st ->
             val favs = st.settings.favoriteAdhkar.toMutableSet()
@@ -374,12 +407,27 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAccent(accentHex: String) {
-        _state.update { it.copy(settings = it.settings.copy(accent = accentHex)) }
+        _state.update {
+            it.copy(
+                settings = it.settings.copy(
+                    accent = accentHex,
+                    // First use hides its «جديد» badge for good.
+                    seenNewItems = it.settings.seenNewItems + "accent:${accentHex.lowercase()}"
+                )
+            )
+        }
         persist()
     }
 
     fun setBackgroundTheme(theme: BackgroundTheme) {
-        _state.update { it.copy(settings = it.settings.copy(backgroundTheme = theme.id)) }
+        _state.update {
+            it.copy(
+                settings = it.settings.copy(
+                    backgroundTheme = theme.id,
+                    seenNewItems = it.settings.seenNewItems + "bg:${theme.id}"
+                )
+            )
+        }
         persist()
         showToast("تم تطبيق خلفية ${theme.label}")
     }
@@ -489,6 +537,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                         sunnah = parsed.sunnah,
                         dhikrCounts = parsed.dhikrCounts,
                         adhkarDone = parsed.adhkarDone,
+                        adhkarProgress = parsed.adhkarProgress,
                         backups = parsed.backups,
                         settings = parsed.settings.copy(
                             onboardingDone = true,
@@ -557,7 +606,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 settings = st.settings,
                 backups = st.backups,
                 dhikrCounts = st.dhikrCounts,
-                adhkarDone = st.adhkarDone
+                adhkarDone = st.adhkarDone,
+                adhkarProgress = st.adhkarProgress
             )
         )
     }
@@ -570,6 +620,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 sunnah = parsed.sunnah,
                 dhikrCounts = parsed.dhikrCounts,
                 adhkarDone = parsed.adhkarDone,
+                adhkarProgress = parsed.adhkarProgress,
                 settings = parsed.settings.copy(
                     onboardingDone = true,
                     userProfile = if (parsed.settings.userProfile.signedIn) {
@@ -601,6 +652,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 sunnah = chosen.sunnah,
                 dhikrCounts = chosen.dhikrCounts,
                 adhkarDone = chosen.adhkarDone,
+                adhkarProgress = chosen.adhkarProgress,
                 settings = it.settings.copy(
                     qadaDone = chosen.qadaDone,
                     qadaLog = chosen.qadaLog
@@ -619,6 +671,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 sunnah = emptyMap(),
                 dhikrCounts = emptyMap(),
                 adhkarDone = emptyMap(),
+                adhkarProgress = emptyMap(),
                 settings = it.settings.copy(
                     qadaDone = emptyMap(),
                     qadaLog = emptyList(),
@@ -655,7 +708,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 settings = newSettings,
                 backups = st.backups,
                 dhikrCounts = st.dhikrCounts,
-                adhkarDone = st.adhkarDone
+                adhkarDone = st.adhkarDone,
+                adhkarProgress = st.adhkarProgress
             )
         )
         _state.update {
@@ -677,7 +731,8 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             qadaDone = st.settings.qadaDone.toMap(),
             qadaLog = st.settings.qadaLog.toList(),
             dhikrCounts = st.dhikrCounts.mapValues { it.value.toMap() },
-            adhkarDone = st.adhkarDone.mapValues { it.value.toSet() }
+            adhkarDone = st.adhkarDone.mapValues { it.value.toSet() },
+            adhkarProgress = st.adhkarProgress.mapValues { it.value.toMap() }
         )
     }
 
