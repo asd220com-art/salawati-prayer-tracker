@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -94,6 +95,7 @@ import com.salawati.app.ui.screens.TasbeehScreen
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.ui.theme.SalawatiTheme
 import com.salawati.app.update.AppUpdate
+import com.salawati.app.update.UpdateCenter
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -228,6 +230,9 @@ private fun SalawatiApp(
         }
     }
 
+    // Automatic update check on app open (throttled inside UpdateCenter).
+    LaunchedEffect(Unit) { UpdateCenter.checkOnOpen(context) }
+
     LaunchedEffect(state.toastMessage) {
         if (state.toastMessage != null) {
             delay(2200)
@@ -248,6 +253,18 @@ private fun SalawatiApp(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
+            // Update banner sits in the layout flow at the very top: when it
+            // appears it pushes the page content down by its own height,
+            // and when it goes away the content returns to place. It never
+            // floats over the cards.
+            AnimatedVisibility(
+                visible = UpdateCenter.release != null,
+                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+            ) {
+                UpdateTopBanner(onMessage = vm::showToast)
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -540,6 +557,101 @@ private fun SalawatiApp(
     }
 }
 
+
+@Composable
+private fun UpdateTopBanner(onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val release = UpdateCenter.release ?: return
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .shadow(10.dp, shape, ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.5f), spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.6f))
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF16336E), Color(0xFF0A1E4A))))
+            .border(1.2.dp, SalawatiColors.Gold.copy(alpha = 0.8f), shape)
+            .padding(horizontal = 13.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "توجد نسخة جديدة من زاد: ${release.version}",
+                    fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2,
+                    fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary
+                )
+                Text(
+                    when {
+                        UpdateCenter.downloading -> "جارٍ تحميل النسخة الجديدة…"
+                        UpdateCenter.needsInstallPermission -> "اسمح لزاد بالتثبيت مرة واحدة عشان يكمل التحديث"
+                        UpdateCenter.downloadedFile != null -> "التحميل خلص، دوس تثبيت"
+                        else -> "دوس تحميل وهيتثبت بعد ما يخلص"
+                    },
+                    fontSize = 12.sp, lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold, color = SalawatiColors.Gold
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)))
+                    .border(1.dp, Color(0xFFFFE9A8), RoundedCornerShape(999.dp))
+                    .clickable(enabled = !UpdateCenter.downloading) {
+                        when {
+                            UpdateCenter.needsInstallPermission -> UpdateCenter.openPermissionSettings(context)
+                            UpdateCenter.downloadedFile != null -> UpdateCenter.install(context)
+                            else -> UpdateCenter.downloadAndInstall(context, onMessage)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    when {
+                        UpdateCenter.downloading -> "${(UpdateCenter.progress * 100).toInt()}%"
+                        UpdateCenter.needsInstallPermission -> "السماح بالتثبيت"
+                        UpdateCenter.downloadedFile != null -> "تثبيت"
+                        else -> "تحميل"
+                    },
+                    fontSize = 13.sp, maxLines = 1,
+                    fontWeight = FontWeight.Black, color = Color(0xFF2A1E03)
+                )
+            }
+            if (!UpdateCenter.downloading) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { UpdateCenter.dismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("✕", fontSize = 15.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextSecondary)
+                }
+            }
+        }
+        if (UpdateCenter.downloading) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.Black.copy(alpha = 0.4f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(UpdateCenter.progress.coerceIn(0f, 1f))
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Brush.horizontalGradient(listOf(SalawatiColors.GoldDeep, SalawatiColors.Gold, Color(0xFFFFEEB0))))
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun AdhanTopBanner(alert: AdhanAlert, onStop: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
@@ -675,7 +787,7 @@ private fun BottomNav3D(
             )
             .border(1.dp, Brush.horizontalGradient(listOf(Color.Transparent, SalawatiColors.Gold.copy(alpha = 0.65f), Color.Transparent)), RoundedCornerShape(0.dp))
             .navigationBarsPadding()
-            .height(80.dp)
+            .heightIn(min = 80.dp)
             .padding(horizontal = 5.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -170,10 +170,14 @@ fun HomeScreen(
         )
     }
 
-    // Compact single-screen home: everything fits without scrolling.
+    // Compact single-screen home at 100%. When the user enlarges the app
+    // font, the page scrolls and cards keep their natural height instead
+    // of squeezing rows or clipping text.
+    val bigFont = state.settings.fontScalePercent > 100
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (bigFont) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 13.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -325,7 +329,7 @@ fun HomeScreen(
 
         // Prayer tracking (compact rows)
         Card3D(
-            modifier = Modifier.weight(1f),
+            modifier = if (bigFont) Modifier.height(360.dp) else Modifier.weight(1f),
             corner = 20.dp,
             contentPadding = 11.dp,
             fillHeight = true
@@ -462,12 +466,15 @@ fun PrayerTabScreen(
         }
     }
 
-    // One screen, no scrolling: compact header, next-prayer strip, the
-    // five prayers + sunrise sharing the remaining height by weight,
-    // then a compact tracker row. Everything stays reachable.
+    // One screen at 100%: compact header, next-prayer strip, the five
+    // prayers + sunrise sharing the remaining height by weight, then a
+    // compact tracker row. With enlarged font the page scrolls and the
+    // prayer rows keep a comfortable fixed height instead of narrowing.
+    val bigFont = state.settings.fontScalePercent > 100
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (bigFont) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
@@ -574,7 +581,7 @@ fun PrayerTabScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .then(if (bigFont) Modifier.height(600.dp) else Modifier.weight(1f)),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Prayer.entries.forEach { prayer ->
@@ -889,12 +896,14 @@ fun AdhkarScreen(
             ScreenHeader3D("الأذكار", "حصن المسلم — اختر تصنيفاً")
             val cats = AdhkarData.categories + favCategory
             cats.chunked(2).forEach { rowCats ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     rowCats.forEach { cat ->
                         val doneToday = state.adhkarDone[state.todayKey]?.contains(cat.id) == true
                         Card3D(
                             modifier = Modifier.weight(1f),
                             glow = SalawatiColors.GlowBlue,
+                            corner = 18.dp,
+                            contentPadding = 10.dp,
                             onClick = { directReader = false; selectedId = cat.id }
                         ) {
                             MedallionIcon(
@@ -904,22 +913,23 @@ fun AdhkarScreen(
                                     "favorites" -> DrawnKind.HEART
                                     "after_prayer" -> DrawnKind.MOSQUE
                                     else -> DrawnKind.BOOK
-                                }
+                                },
+                                size = 38.dp, iconSize = 26.dp
                             )
-                            Spacer(modifier = Modifier.height(9.dp))
-                            Text(cat.title, fontSize = 19.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
-                            Text(cat.subtitle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(cat.title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                            Text(cat.subtitle, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
                             Text(
                                 if (doneToday) "✓ أتممتها اليوم" else "${cat.items.size} ذكرًا",
                                 color = SalawatiColors.Gold,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 13.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
                     if (rowCats.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(9.dp))
             }
             Card3D {
                 ToggleRow3D(

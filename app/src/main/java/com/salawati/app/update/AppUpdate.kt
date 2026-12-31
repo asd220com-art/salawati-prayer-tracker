@@ -7,6 +7,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import org.json.JSONObject
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -31,10 +35,10 @@ object AppUpdate {
     const val WHATS_NEW_TITLE = "ما الجديد في زاد؟"
 
     const val WHATS_NEW_TEXT =
-        "• سجل الأيام بقى زي ما طلبت بالظبط: شريط أيام وتاريخ هجري وميلادي ودايرة إنجاز، وكل صلاة مرة واحدة بسنتها وحالتها من غير تكرار.\n" +
-            "• حجم خط التطبيق اتنقل من إعدادات الصلاة للإعدادات العامة، وبيتطبق على التطبيق كله بنفس النسبة في كل الصفحات.\n" +
-            "• الشاشة الرئيسية اتظبطت: صفوف متابعة الصلاة ما بقتش داخلة في بعض، والأسماء والأوقات واضحة.\n" +
-            "• نقاطي والرقم بقوا جوه مربع بحواف دائرية، ومربعات الإعدادات أصغر."
+        "• سجل الأيام بقى شبكة زي ما طلبت: أعمدة أيام وأيقونات الصلوات ثابتة على اليمين، وكل مربع ملوّن بحالة الصلاة، ودوس على أي مربع لتعديله.\n" +
+            "• حجم الخط بقى مضبوط في التطبيق كله: لما تكبّره الكلام والمربعات بيكبروا مع بعض من غير ما الصفحات تضيق أو الكلام يخرج عن مربعه.\n" +
+            "• التحديث بقى أوضح: لو في نسخة جديدة هيظهر شريط فوق خالص فيه تحميل بشريط تقدم، وبعد التحميل يفتح التثبيت على طول.\n" +
+            "• الأذكار كترت بروح حصن المسلم وبمربعات أصغر: تصنيفات كتير لمواقف اليوم كله."
 
     fun currentVersion(context: Context): String {
         return try {
@@ -173,5 +177,140 @@ object AppUpdate {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }
+}
+
+/**
+ * Single in-app update flow shared by the automatic check on app open and
+ * the manual «تحقق من نسخة جديدة» button. State lives here so the top
+ * banner (in the layout flow, pushing content down) shows availability,
+ * real download progress, and the install step from anywhere in the app.
+ *
+ * Note: this checks GitHub Releases. Until the owner pastes the release
+ * workflow, no Release exists and the check simply finds nothing.
+ * Android always shows its own install confirmation; it cannot be skipped.
+ */
+object UpdateCenter {
+    var release by androidx.compose.runtime.mutableStateOf<ReleaseInfo?>(null)
+        private set
+    var downloading by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var progress by androidx.compose.runtime.mutableFloatStateOf(0f)
+        private set
+    var checking by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var downloadedFile by androidx.compose.runtime.mutableStateOf<File?>(null)
+        private set
+    var needsInstallPermission by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    private var dismissedVersion: String = ""
+
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()
+    )
+
+    /** Automatic check on app open, throttled to once per 6 hours. */
+    fun checkOnOpen(context: Context) {
+        val prefs = context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+        val last = prefs.getLong("last_update_check", 0L)
+        if (System.currentTimeMillis() - last < 6 * 60 * 60 * 1000L) return
+        prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
+        check(context, manual = false, onMessage = {})
+    }
+
+    fun checkManual(context: Context, onMessage: (String) -> Unit) {
+        val ready = downloadedFile
+        if (ready != null) {
+            install(context)
+            return
+        }
+        check(context, manual = true, onMessage = onMessage)
+    }
+
+    private fun check(context: Context, manual: Boolean, onMessage: (String) -> Unit) {
+        if (checking || downloading) return
+        checking = true
+        val appContext = context.applicationContext
+        scope.launch {
+            try {
+                val found = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    AppUpdate.fetchLatestRelease()
+                }
+                val current = AppUpdate.currentVersion(appContext)
+                when {
+                    found == null -> if (manual) onMessage("لا توجد إصدارات منشورة بعد.")
+                    AppUpdate.isNewer(found.version, current) -> {
+                        if (manual || found.version != dismissedVersion) {
+                            release = found
+                            downloadedFile = null
+                            needsInstallPermission = false
+                        }
+                    }
+                    else -> if (manual) {
+                        onMessage("أنت على أحدث نسخة ($current). لا يوجد تحديث جديد.")
+                    }
+                }
+            } catch (_: Throwable) {
+                if (manual) {
+                    onMessage("تعذّر التحقق من التحديث. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.")
+                }
+            } finally {
+                checking = false
+            }
+        }
+    }
+
+    /** Download with real progress in the top banner, then install. */
+    fun downloadAndInstall(context: Context, onMessage: (String) -> Unit) {
+        val target = release ?: return
+        if (downloading) return
+        val appContext = context.applicationContext
+        downloading = true
+        progress = 0f
+        scope.launch {
+            try {
+                val file = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    AppUpdate.downloadApk(appContext, target) { p ->
+                        scope.launch { progress = p }
+                    }
+                }
+                downloadedFile = file
+                downloading = false
+                install(appContext)
+            } catch (_: Throwable) {
+                downloading = false
+                onMessage("تعذّر تنزيل التحديث. حاول مرة أخرى.")
+            }
+        }
+    }
+
+    fun install(context: Context) {
+        val file = downloadedFile ?: return
+        if (AppUpdate.canInstallPackages(context)) {
+            needsInstallPermission = false
+            try {
+                AppUpdate.installApk(context, file)
+            } catch (_: Throwable) {
+                // Banner stays with the install button so the user can retry.
+            }
+        } else {
+            needsInstallPermission = true
+        }
+    }
+
+    fun openPermissionSettings(context: Context) {
+        try {
+            AppUpdate.openInstallPermissionSettings(context)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun dismiss() {
+        if (downloading) return
+        dismissedVersion = release?.version ?: ""
+        release = null
+        downloadedFile = null
+        needsInstallPermission = false
+        progress = 0f
     }
 }

@@ -64,6 +64,7 @@ import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.update.AppUpdate
 import com.salawati.app.update.ReleaseInfo
+import com.salawati.app.update.UpdateCenter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -541,41 +542,21 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     SettingsActionButton(
                         text = when {
-                            checkingUpdate -> "جارٍ التحقق…"
-                            downloading -> "جارٍ التنزيل…"
-                            downloadedApk != null -> "تثبيت التحديث الآن"
+                            UpdateCenter.checking -> "جارٍ التحقق…"
+                            UpdateCenter.downloading -> "جارٍ التنزيل… ${(UpdateCenter.progress * 100).toInt()}%"
+                            UpdateCenter.downloadedFile != null -> "تثبيت التحديث الآن"
+                            UpdateCenter.release != null -> "في نسخة جديدة فوق، دوس تحميل"
                             else -> "تحقق من نسخة جديدة"
                         },
                         background = accentColor,
                         textColor = Color.White,
-                        enabled = !checkingUpdate && !downloading,
+                        enabled = !UpdateCenter.checking && !UpdateCenter.downloading,
                         onClick = {
-                            val ready = downloadedApk
-                            if (ready != null) {
-                                startInstall(ready)
-                            } else {
-                                checkingUpdate = true
-                                updateMessage = ""
-                                scope.launch {
-                                    try {
-                                        val release = withContext(Dispatchers.IO) {
-                                            AppUpdate.fetchLatestRelease()
-                                        }
-                                        checkingUpdate = false
-                                        when {
-                                            release == null ->
-                                                updateMessage = "لا توجد إصدارات منشورة بعد."
-                                            AppUpdate.isNewer(release.version, currentVersion) ->
-                                                availableRelease = release
-                                            else ->
-                                                updateMessage = "أنت على أحدث نسخة ($currentVersion). لا يوجد تحديث جديد."
-                                        }
-                                    } catch (e: Throwable) {
-                                        checkingUpdate = false
-                                        updateMessage = "تعذّر التحقق من التحديث. تأكد من اتصالك بالإنترنت وحاول مرة أخرى."
-                                    }
-                                }
-                            }
+                            // Same path as the automatic check: if a newer
+                            // release exists the top banner appears with
+                            // download + progress + install.
+                            updateMessage = ""
+                            UpdateCenter.checkManual(context) { msg -> updateMessage = msg }
                         }
                     )
                 }

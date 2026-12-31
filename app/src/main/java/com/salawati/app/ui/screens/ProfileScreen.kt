@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
@@ -166,10 +168,13 @@ fun ProfileScreen(
         PrayerViewModel.prayedStreak(state.data, state.todayKey)
     }
 
-    // One compact page: no scrolling, everything fits a phone screen.
+    // One compact page at 100%; with enlarged font it scrolls instead of
+    // squeezing the cards.
+    val bigFont = state.settings.fontScalePercent > 100
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (bigFont) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         ScreenHeader3D("بروفايلي")
