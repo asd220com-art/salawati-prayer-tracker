@@ -439,7 +439,7 @@ fun HomeScreen(
                     if (state.settings.salawatSoundName.isNotBlank()) {
                         " · ${state.settings.salawatSoundName}"
                     } else {
-                        " · دوس لاختيار الصوت والوقت"
+                        " · الصوت المدمج في التطبيق"
                     },
                 checked = state.settings.salawatEnabled,
                 onCheckedChange = { onSetSalawat(it, null) }

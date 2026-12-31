@@ -55,10 +55,12 @@ object AdhanPlayback {
     private var timeoutRunnable: Runnable? = null
 
     /**
-     * Starts the adhan for [prayer]. [uriString] is the chosen custom file
-     * ("" = device default alarm sound, looped up to [DEFAULT_CAP_MS]).
-     * Any failure with a custom file falls back to the default sound so
-     * the adhan is never silent.
+     * Starts the adhan/iqama for [prayer]. [uriString] is the chosen
+     * custom file; when it is "" and [embeddedKind] is set (iqama), the
+     * app's own embedded sound plays instead of the device alarm.
+     * Otherwise "" = device default alarm sound, looped up to
+     * [DEFAULT_CAP_MS]. A broken custom file falls back to the embedded
+     * sound when there is one, then to the default, so it is never silent.
      */
     fun start(
         context: Context,
@@ -66,7 +68,8 @@ object AdhanPlayback {
         uriString: String,
         notificationId: Int,
         volumePercent: Int = 100,
-        isIqama: Boolean = false
+        isIqama: Boolean = false,
+        embeddedKind: String? = null
     ) {
         val appContext = context.applicationContext
         synchronized(lock) {
@@ -75,11 +78,19 @@ object AdhanPlayback {
             val gen = generation
             _active.value = AdhanAlert(prayer.id, prayer.arabicName, notificationId, isIqama)
             val custom = uriString.isNotBlank()
+            val embedded = if (custom) null else embeddedKind
             playLocked(
                 appContext, uriString, custom, gen,
-                allowFallback = custom, volumePercent = volumePercent
+                allowFallback = custom || embedded != null,
+                volumePercent = volumePercent,
+                embeddedKind = embedded,
+                fallbackEmbeddedKind = if (custom) embeddedKind else null
             )
-            val cap = if (custom) CUSTOM_CAP_MS else DEFAULT_CAP_MS
+            val cap = if (custom || embedded != null) {
+                CUSTOM_CAP_MS
+            } else {
+                DEFAULT_CAP_MS
+            }
             val runnable = Runnable { stop(appContext) }
             timeoutRunnable = runnable
             handler.postDelayed(runnable, cap)
@@ -125,7 +136,9 @@ object AdhanPlayback {
         custom: Boolean,
         gen: Int,
         allowFallback: Boolean,
-        volumePercent: Int = 100
+        volumePercent: Int = 100,
+        embeddedKind: String? = null,
+        fallbackEmbeddedKind: String? = null
     ) {
         val uri: Uri? = if (custom) {
             try {
@@ -133,18 +146,24 @@ object AdhanPlayback {
             } catch (_: Throwable) {
                 null
             }
+        } else if (embeddedKind != null) {
+            EmbeddedSounds.uri(context, embeddedKind)
         } else {
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         }
         if (uri == null) {
-            if (allowFallback) {
-                playLocked(
+            when {
+                fallbackEmbeddedKind != null -> playLocked(
+                    context, "", custom = false, gen = gen,
+                    allowFallback = true, volumePercent = volumePercent,
+                    embeddedKind = fallbackEmbeddedKind
+                )
+                allowFallback -> playLocked(
                     context, "", custom = false, gen = gen,
                     allowFallback = false, volumePercent = volumePercent
                 )
-            } else {
-                stopLocked(context, cancelNotification = true)
+                else -> stopLocked(context, cancelNotification = true)
             }
             return
         }
@@ -155,7 +174,7 @@ object AdhanPlayback {
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(
-                        if (custom) {
+                        if (custom || embeddedKind != null) {
                             AudioAttributes.CONTENT_TYPE_MUSIC
                         } else {
                             AudioAttributes.CONTENT_TYPE_SONIFICATION
@@ -168,7 +187,7 @@ object AdhanPlayback {
             // middle of the slider still sounds clearly audible.
             val v = kotlin.math.sqrt(volumePercent.coerceIn(0, 100) / 100f)
             mp.setVolume(v, v)
-            mp.isLooping = !custom
+            mp.isLooping = !custom && embeddedKind == null
             mp.setDataSource(context, uri)
             mp.setOnPreparedListener { prepared ->
                 synchronized(lock) {
@@ -176,7 +195,10 @@ object AdhanPlayback {
                     try {
                         prepared.start()
                     } catch (_: Throwable) {
-                        onPlaybackErrorLocked(context, gen, allowFallback, volumePercent)
+                        onPlaybackErrorLocked(
+                                context, gen, allowFallback, volumePercent,
+                                fallbackEmbeddedKind
+                            )
                     }
                 }
             }
@@ -188,14 +210,20 @@ object AdhanPlayback {
             mp.setOnErrorListener { _, _, _ ->
                 synchronized(lock) {
                     if (gen == generation) {
-                        onPlaybackErrorLocked(context, gen, allowFallback, volumePercent)
+                        onPlaybackErrorLocked(
+                            context, gen, allowFallback, volumePercent,
+                            fallbackEmbeddedKind
+                        )
                     }
                 }
                 true
             }
             mp.prepareAsync()
         } catch (_: Throwable) {
-            onPlaybackErrorLocked(context, gen, allowFallback, volumePercent)
+            onPlaybackErrorLocked(
+                context, gen, allowFallback, volumePercent,
+                fallbackEmbeddedKind
+            )
         }
     }
 
@@ -203,15 +231,24 @@ object AdhanPlayback {
         context: Context,
         gen: Int,
         allowFallback: Boolean,
-        volumePercent: Int = 100
+        volumePercent: Int = 100,
+        fallbackEmbeddedKind: String? = null
     ) {
         try {
             player?.release()
         } catch (_: Throwable) {
         }
         player = null
-        if (allowFallback) {
-            // Custom file moved/deleted/unsupported: default sound instead.
+        if (fallbackEmbeddedKind != null) {
+            // Custom file moved/deleted/unsupported: the embedded
+            // iqama voice instead, then the default if that fails too.
+            playLocked(
+                context, "", custom = false, gen = gen,
+                allowFallback = true, volumePercent = volumePercent,
+                embeddedKind = fallbackEmbeddedKind
+            )
+        } else if (allowFallback) {
+            // Custom/embedded failed: default sound instead.
             playLocked(
                 context, "", custom = false, gen = gen,
                 allowFallback = false, volumePercent = volumePercent
@@ -223,10 +260,11 @@ object AdhanPlayback {
 }
 
 /**
- * One-shot player for the user's salawat-reminder sound file. Plays the
- * file once (capped), and calls [onFallback] if the file is missing or
- * broken so the caller can speak the TTS reminder instead — the reminder
- * is never silently lost.
+ * One-shot player for the salawat-reminder sound: the user's file when
+ * chosen, otherwise the app's embedded salawat voice. Plays once
+ * (capped), and calls [onFallback] if the file is missing or broken so
+ * the caller can speak the TTS reminder instead — the reminder is
+ * never silently lost.
  */
 object SalawatSoundPlayback {
     const val CAP_MS = 60_000L

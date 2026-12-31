@@ -290,9 +290,10 @@ data class AppSettings(
     // ("light" / "medium" / "normal").
     val adhkarVibrationEnabled: Boolean = true,
     val adhkarVibrationStrength: String = "normal",
-    // v4.19 (additive): custom salawat-reminder sound file ("" = TTS),
-    // and iqama (إقامة الصلاة) after the adhan: on/off, delay minutes,
-    // and an optional iqama sound file ("" = default alarm sound).
+    // v4.19 (additive): custom salawat-reminder sound file, and iqama
+    // (إقامة الصلاة) after the adhan: on/off, delay minutes, and an
+    // optional iqama sound file. Since v4.20 "" for either sound means
+    // the voice embedded in the app itself (offline, no file needed).
     val salawatSoundUri: String = "",
     val salawatSoundName: String = "",
     val iqamaEnabled: Boolean = false,

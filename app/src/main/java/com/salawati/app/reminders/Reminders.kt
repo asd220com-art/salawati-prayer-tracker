@@ -562,15 +562,15 @@ class ReminderReceiver : BroadcastReceiver() {
                         AdhanPlayback.start(
                             context, prayer, soundUri, notificationId,
                             volumePercent = settings.adhanVolumePercent,
-                            isIqama = true
+                            isIqama = true,
+                            // No file chosen: the iqama voice embedded
+                            // in the app itself plays (offline).
+                            embeddedKind = EmbeddedSounds.IQAMA
                         )
                         Thread {
                             try {
-                                val cap = if (soundUri.isNotBlank()) {
-                                    AdhanPlayback.CUSTOM_CAP_MS
-                                } else {
-                                    AdhanPlayback.DEFAULT_CAP_MS
-                                }
+                                // Custom file or embedded iqama voice.
+                                val cap = AdhanPlayback.CUSTOM_CAP_MS
                                 var waited = 0L
                                 while (waited < cap + 5_000L &&
                                     AdhanPlayback.active.value?.notificationId == notificationId
@@ -604,7 +604,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     // Keep the process alive briefly so the sound/TTS can play.
                     val pendingResult = goAsync()
                     val keepAliveMs =
-                        if (settings.salawatSoundUri.isNotBlank()) 65_000L else 9_000L
+                        if (settings.salawatSoundUri.isNotBlank()) 65_000L else 15_000L
                     Thread {
                         try {
                             Thread.sleep(keepAliveMs)
@@ -618,12 +618,15 @@ class ReminderReceiver : BroadcastReceiver() {
                     }.start()
                     if (settings.salawatSoundUri.isNotBlank()) {
                         // User's own file every interval; if it was moved
-                        // or deleted, fall back to the spoken reminder.
+                        // or deleted, fall back to the embedded voice,
+                        // then to the spoken reminder.
                         SalawatSoundPlayback.play(context, settings.salawatSoundUri) {
-                            speakSalawat(context)
+                            playEmbeddedSalawat(context)
                         }
                     } else {
-                        speakSalawat(context)
+                        // Default: the salawat voice embedded in the
+                        // app itself, offline, no file needed.
+                        playEmbeddedSalawat(context)
                     }
                     notify(
                         context,
@@ -906,6 +909,18 @@ class ReminderReceiver : BroadcastReceiver() {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(id, builder.build())
         } catch (_: Throwable) {
+        }
+    }
+
+    /** Embedded salawat voice; TTS only if decoding somehow fails. */
+    private fun playEmbeddedSalawat(context: Context) {
+        val uri = EmbeddedSounds.uri(context, EmbeddedSounds.SALAWAT)
+        if (uri == null) {
+            speakSalawat(context)
+            return
+        }
+        SalawatSoundPlayback.play(context, uri.toString()) {
+            speakSalawat(context)
         }
     }
 

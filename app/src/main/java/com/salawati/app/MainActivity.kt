@@ -26,6 +26,12 @@ import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -289,7 +296,12 @@ private fun SalawatiApp(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { rootSize = it }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -751,10 +763,14 @@ private fun SalawatiApp(
             welcomeArmed = false
         }
 
-        // Floating assistant robot: bottom-left, above the bottom nav,
-        // hidden while the assistant itself is open so it never covers
-        // the chat input. While welcoming, the robot grows and the
-        // greeting bubble sits right on top of its icon with a tail.
+        // Floating assistant robot (draggable since v4.20): drag it to
+        // any place on the screen and the place is saved durably, so it
+        // is still there after leaving and reopening the app. A tap
+        // still opens the assistant; hidden while the assistant itself
+        // is open so it never covers the chat input. While welcoming,
+        // the robot grows and the greeting bubble stays attached to
+        // its icon wherever it was left. Bounds keep it on screen,
+        // above the bottom nav and below the top banners.
         if (current != Dest.Sub(SubPage.ASSISTANT)) {
             val fabShape = RoundedCornerShape(999.dp)
             val fabInteraction = remember { MutableInteractionSource() }
@@ -768,23 +784,89 @@ private fun SalawatiApp(
                 animationSpec = tween(320),
                 label = "assistantFabScale"
             )
-            Column(
+            val density = LocalDensity.current
+            val robotPrefs = remember {
+                context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+            }
+            // Saved place as fractions (0..1) of the draggable range,
+            // so it survives reopening and screen-size changes.
+            var robotXFrac by remember {
+                mutableFloatStateOf(robotPrefs.getFloat("robot_x_frac", -1f))
+            }
+            var robotYFrac by remember {
+                mutableFloatStateOf(robotPrefs.getFloat("robot_y_frac", -1f))
+            }
+            var dragging by remember { mutableStateOf(false) }
+            fun saveRobotPlace() {
+                robotPrefs.edit()
+                    .putFloat("robot_x_frac", robotXFrac)
+                    .putFloat("robot_y_frac", robotYFrac)
+                    .apply()
+            }
+            val robotSizePx = with(density) { 62.dp.toPx() }
+            val marginPx = with(density) { 8.dp.toPx() }
+            // Top bound clears the status/update area; bottom bound
+            // keeps the robot above the bottom navigation bar.
+            val minXPx = marginPx
+            val maxXPx = (rootSize.width - robotSizePx - marginPx)
+                .coerceAtLeast(minXPx)
+            val minYPx = with(density) {
+                (if (UpdateCenter.release != null) 128.dp else 56.dp).toPx()
+            }
+            val maxYPx = (rootSize.height - robotSizePx -
+                with(density) { 104.dp.toPx() }).coerceAtLeast(minYPx)
+            // Default place (never dragged): where it always was —
+            // the start side above the bottom nav.
+            val robotXPx = if (robotXFrac < 0f) {
+                maxXPx - with(density) { 6.dp.toPx() }
+            } else {
+                minXPx + robotXFrac.coerceIn(0f, 1f) * (maxXPx - minXPx)
+            }
+            val robotYPx = if (robotYFrac < 0f) {
+                maxYPx
+            } else {
+                minYPx + robotYFrac.coerceIn(0f, 1f) * (maxYPx - minYPx)
+            }
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 14.dp, bottom = 96.dp)
-                    .navigationBarsPadding()
+                    .align(BiasAlignment(-1f, -1f))
+                    .offset { IntOffset(robotXPx.toInt(), robotYPx.toInt()) }
+                    .size(62.dp)
             ) {
+                // Greeting bubble attached to the robot icon in its
+                // current place: above it, or below it near the top,
+                // and shifted so it never leaves the screen sideways.
                 AnimatedVisibility(
                     visible = welcomeVisible,
                     enter = slideInVertically(tween(380)) { it / 2 } + fadeIn(tween(320)) +
                         scaleIn(tween(380), initialScale = 0.85f),
-                    exit = slideOutVertically(tween(260)) { it / 2 } + fadeOut(tween(240))
+                    exit = slideOutVertically(tween(260)) { it / 2 } + fadeOut(tween(240)),
+                    modifier = Modifier
+                        .align(BiasAlignment(-1f, -1f))
+                        .offset {
+                            val bubbleMaxPx = with(density) { 290.dp.toPx() }
+                            val bubbleX = (robotSizePx / 2f - bubbleMaxPx / 2f)
+                                .coerceIn(
+                                    marginPx - robotXPx,
+                                    (rootSize.width - bubbleMaxPx - marginPx - robotXPx)
+                                        .coerceAtLeast(marginPx - robotXPx)
+                                )
+                            val below = robotYPx < with(density) { 170.dp.toPx() }
+                            IntOffset(
+                                bubbleX.toInt(),
+                                if (below) {
+                                    (robotSizePx + with(density) { 12.dp.toPx() }).toInt()
+                                } else {
+                                    -with(density) { 76.dp.toPx() }.toInt()
+                                }
+                            )
+                        }
                 ) {
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
                     Column {
                         // Speech pill attached to the robot, not a card:
-                        // fully rounded, with a little tail pointing down
-                        // into the robot icon below it.
+                        // fully rounded, with a little tail pointing
+                        // into the robot icon.
                         Row(
                             modifier = Modifier
                                 .widthIn(max = 290.dp)
@@ -835,7 +917,7 @@ private fun SalawatiApp(
                         // Bubble tail into the robot icon.
                         Box(
                             modifier = Modifier
-                                .padding(start = 26.dp)
+                                .align(Alignment.CenterHorizontally)
                                 .offset(y = (-5).dp)
                                 .size(13.dp)
                                 .rotate(45f)
@@ -852,8 +934,9 @@ private fun SalawatiApp(
                     modifier = Modifier
                         .size(62.dp)
                         .graphicsLayer {
-                            scaleX = fabScale
-                            scaleY = fabScale
+                            val s = if (dragging) 1.08f else fabScale
+                            scaleX = s
+                            scaleY = s
                         }
                         .shadow(
                             14.dp, fabShape,
@@ -867,6 +950,47 @@ private fun SalawatiApp(
                             )
                         )
                         .border(1.4.dp, SalawatiColors.Gold, fabShape)
+                        .pointerInput(rootSize) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    dragging = true
+                                    welcomeVisible = false
+                                    welcomeArmed = false
+                                    // Materialise the default place so
+                                    // dragging starts from where it is.
+                                    if (robotXFrac < 0f) {
+                                        robotXFrac = if (maxXPx > minXPx) {
+                                            ((robotXPx - minXPx) / (maxXPx - minXPx))
+                                                .coerceIn(0f, 1f)
+                                        } else {
+                                            1f
+                                        }
+                                    }
+                                    if (robotYFrac < 0f) robotYFrac = 1f
+                                },
+                                onDragEnd = {
+                                    dragging = false
+                                    saveRobotPlace()
+                                },
+                                onDragCancel = {
+                                    dragging = false
+                                    saveRobotPlace()
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    if (maxXPx > minXPx) {
+                                        robotXFrac = (robotXFrac +
+                                            dragAmount.x / (maxXPx - minXPx))
+                                            .coerceIn(0f, 1f)
+                                    }
+                                    if (maxYPx > minYPx) {
+                                        robotYFrac = (robotYFrac +
+                                            dragAmount.y / (maxYPx - minYPx))
+                                            .coerceIn(0f, 1f)
+                                    }
+                                }
+                            )
+                        }
                         .clickable(interactionSource = fabInteraction, indication = null) {
                             welcomeVisible = false
                             welcomeArmed = false
@@ -875,10 +999,10 @@ private fun SalawatiApp(
                     contentAlignment = Alignment.Center
                 ) {
                     // Hollow gold robot: blinks and floats on its own, and
-                    // squeezes its eyes shut while pressed.
+                    // squeezes its eyes shut while pressed or dragged.
                     ZadRobotIcon(
                         modifier = Modifier.size(44.dp),
-                        eyesClosed = fabPressed
+                        eyesClosed = fabPressed || dragging
                     )
                 }
             }
