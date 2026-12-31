@@ -136,6 +136,8 @@ class PrayerStorage(context: Context) {
             st.put("seenNewItems", seenArr)
             st.put("prePrayerReminderEnabled", p.settings.prePrayerReminderEnabled)
             st.put("prePrayerReminderMinutes", p.settings.prePrayerReminderMinutes)
+            st.put("adhkarVibrationEnabled", p.settings.adhkarVibrationEnabled)
+            st.put("adhkarVibrationStrength", p.settings.adhkarVibrationStrength)
             st.put("bonusXp", p.settings.bonusXp)
             val xpArr = JSONArray()
             p.settings.xpGrantKeys.forEach { xpArr.put(it) }
@@ -250,6 +252,9 @@ class PrayerStorage(context: Context) {
                         seenNewItems = jsonToStringList(stObj.optJSONArray("seenNewItems")).toSet(),
                         prePrayerReminderEnabled = stObj.optBoolean("prePrayerReminderEnabled", true),
                         prePrayerReminderMinutes = stObj.optInt("prePrayerReminderMinutes", 10).coerceIn(1, 60),
+                        adhkarVibrationEnabled = stObj.optBoolean("adhkarVibrationEnabled", true),
+                        adhkarVibrationStrength = stObj.optString("adhkarVibrationStrength", "normal")
+                            .takeIf { it in setOf("light", "medium", "normal") } ?: "normal",
                         bonusXp = stObj.optInt("bonusXp", 0).coerceAtLeast(0),
                         xpGrantKeys = jsonToStringList(stObj.optJSONArray("xpGrantKeys")).toSet()
                     )

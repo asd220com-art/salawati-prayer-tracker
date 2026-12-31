@@ -46,7 +46,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 enum class DrawnKind {
-    MOSQUE, BOOK, BEADS, SUN, MOON, CLOCK, TROPHY, COMPASS, BELL, HEART, CHART, GEAR, HOME, CLOUD
+    MOSQUE, BOOK, BEADS, SUN, MOON, CLOCK, TROPHY, COMPASS, BELL, HEART, CHART, GEAR, HOME, CLOUD, SEARCH
 }
 
 /** Raised 3D card: navy gradient, top sheen, glowing gold/blue edge, deep shadow. */
@@ -658,6 +658,19 @@ fun DrawnIcon(kind: DrawnKind, modifier: Modifier = Modifier) {
                 }
                 drawPath(roof, gold)
                 drawRect(Color(0xFF7A5510), Offset(w * 0.42f, h * 0.62f), Size(w * 0.16f, h * 0.28f))
+            }
+            DrawnKind.SEARCH -> {
+                drawCircle(
+                    gold, w * 0.3f, Offset(w * 0.42f, h * 0.42f),
+                    style = Stroke(width = w * 0.11f)
+                )
+                drawLine(
+                    gold,
+                    Offset(w * 0.64f, h * 0.64f),
+                    Offset(w * 0.9f, h * 0.9f),
+                    strokeWidth = w * 0.13f,
+                    cap = StrokeCap.Round
+                )
             }
             DrawnKind.CLOUD -> {
                 drawCircle(cream, w * 0.24f, Offset(w * 0.36f, h * 0.58f))

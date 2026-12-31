@@ -286,6 +286,10 @@ data class AppSettings(
     // v4.12 (additive): «اقترب وقت الصلاة» reminder, minutes before.
     val prePrayerReminderEnabled: Boolean = true,
     val prePrayerReminderMinutes: Int = 10,
+    // v4.13 (additive): vibrate when a dhikr is finished + strength
+    // ("light" / "medium" / "normal").
+    val adhkarVibrationEnabled: Boolean = true,
+    val adhkarVibrationStrength: String = "normal",
     val bonusXp: Int = 0,
     val xpGrantKeys: Set<String> = emptySet()
 ) {

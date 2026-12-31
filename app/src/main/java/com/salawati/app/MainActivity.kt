@@ -308,6 +308,14 @@ private fun SalawatiApp(
                                 it.copy(adhkarMorningTime = morning, adhkarEveningTime = evening)
                             }
                         },
+                        onSetVibration = { enabled, strength ->
+                            vm.updateSettings {
+                                it.copy(
+                                    adhkarVibrationEnabled = enabled,
+                                    adhkarVibrationStrength = strength
+                                )
+                            }
+                        },
                         onBackFromReader = { goBack() }
                     )
                     is Dest.Sub -> when (dest.page) {
@@ -456,6 +464,14 @@ private fun SalawatiApp(
                             onSetReminderTimes = { morning, evening ->
                                 vm.updateSettings {
                                     it.copy(adhkarMorningTime = morning, adhkarEveningTime = evening)
+                                }
+                            },
+                            onSetVibration = { enabled, strength ->
+                                vm.updateSettings {
+                                    it.copy(
+                                        adhkarVibrationEnabled = enabled,
+                                        adhkarVibrationStrength = strength
+                                    )
                                 }
                             }
                         )

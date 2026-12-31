@@ -33,7 +33,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,9 +58,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -103,7 +112,7 @@ private fun prayerKind(prayer: Prayer): DrawnKind = when (prayer) {
     Prayer.ISHA -> DrawnKind.MOON
 }
 
-private fun vibrate(context: Context, millis: Long) {
+private fun vibrate(context: Context, millis: Long, amplitude: Int = VibrationEffect.DEFAULT_AMPLITUDE) {
     try {
         val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
             (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)
@@ -113,13 +122,23 @@ private fun vibrate(context: Context, millis: Long) {
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
         if (Build.VERSION.SDK_INT >= 26) {
-            vibrator?.vibrate(VibrationEffect.createOneShot(millis, VibrationEffect.DEFAULT_AMPLITUDE))
+            vibrator?.vibrate(VibrationEffect.createOneShot(millis, amplitude))
         } else {
             @Suppress("DEPRECATION")
             vibrator?.vibrate(millis)
         }
     } catch (_: Throwable) {
     }
+}
+
+/** Finish-a-dhikr vibration per the user's chosen strength (v4.13). */
+private fun vibrateDhikrDone(context: Context, strength: String, categoryDone: Boolean = false) {
+    val (millis, amplitude) = when (strength) {
+        "light" -> 45L to 70
+        "medium" -> 90L to 150
+        else -> 150L to 255
+    }
+    vibrate(context, if (categoryDone) millis * 2 else millis, amplitude)
 }
 
 /* ------------------------------- Home ------------------------------- */
@@ -880,11 +899,14 @@ fun AdhkarScreen(
     onResetAdhkar: (String) -> Unit = {},
     onSetReminder: (Boolean) -> Unit,
     onSetReminderTimes: (String, String) -> Unit = { _, _ -> },
+    onSetVibration: (Boolean, String) -> Unit = { _, _ -> },
     onBackFromReader: (() -> Unit)? = null
 ) {
     var selectedId by remember(initialCategoryId) { mutableStateOf(initialCategoryId) }
     var directReader by remember(initialCategoryId) { mutableStateOf(initialCategoryId != null) }
     var showAdhkarSettings by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     fun readerBack() {
         if (directReader && onBackFromReader != null) {
             onBackFromReader()
@@ -895,6 +917,10 @@ fun AdhkarScreen(
     }
     BackHandler(enabled = selectedId != null) { readerBack() }
     BackHandler(enabled = selectedId == null && showAdhkarSettings) { showAdhkarSettings = false }
+    BackHandler(enabled = selectedId == null && !showAdhkarSettings && showSearch) {
+        showSearch = false
+        searchQuery = ""
+    }
     val favorites = state.settings.favoriteAdhkar
     val favCategory = remember(favorites) {
         AdhkarCategory(
@@ -946,6 +972,12 @@ fun AdhkarScreen(
                     onSetReminder = onSetReminder,
                     onSetReminderTimes = onSetReminderTimes
                 )
+                Spacer(modifier = Modifier.height(11.dp))
+                AdhkarVibrationSettingsCard(
+                    enabled = state.settings.adhkarVibrationEnabled,
+                    strength = state.settings.adhkarVibrationStrength,
+                    onSetVibration = onSetVibration
+                )
             }
         } else if (selected == null) {
             Row(
@@ -955,6 +987,19 @@ fun AdhkarScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     ScreenHeader3D("الأذكار", "حصن المسلم — اختر تصنيفاً")
                 }
+                // Search icon beside the settings gear (v4.13).
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))))
+                        .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
+                        .clickable { showSearch = !showSearch; if (!showSearch) searchQuery = "" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    DrawnIcon(DrawnKind.SEARCH, modifier = Modifier.size(24.dp))
+                }
+                Spacer(modifier = Modifier.width(9.dp))
                 // Far left in RTL (end of the row): adhkar page settings.
                 Box(
                     modifier = Modifier
@@ -968,7 +1013,20 @@ fun AdhkarScreen(
                     DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(24.dp))
                 }
             }
-            Column(
+            if (showSearch) {
+                AdhkarSearchResults(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    categories = AdhkarData.categories + favCategory,
+                    onPick = { catId ->
+                        showSearch = false
+                        searchQuery = ""
+                        directReader = false
+                        selectedId = catId
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            } else Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
@@ -1117,6 +1175,8 @@ fun AdhkarScreen(
                     onIncrementDhikr = onIncrementDhikr,
                     onDhikrCompleted = { itemId -> onDhikrCompleted(selected.id, itemId) },
                     onComplete = { onCompleteCategory(selected.id) },
+                    vibrationEnabled = state.settings.adhkarVibrationEnabled,
+                    vibrationStrength = state.settings.adhkarVibrationStrength,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1223,6 +1283,186 @@ private fun AdhkarReminderSettingsCard(
     }
 }
 
+
+@Composable
+private fun AdhkarVibrationSettingsCard(
+    enabled: Boolean,
+    strength: String,
+    onSetVibration: (Boolean, String) -> Unit
+) {
+    val context = LocalContext.current
+    Card3D {
+        ToggleRow3D(
+            title = "اهتزاز عند إتمام الذكر",
+            subtitle = "يهتز الهاتف لما تخلّص ذكر، واهتزاز أطول عند إتمام التصنيف كله",
+            checked = enabled,
+            onCheckedChange = { onSetVibration(it, strength) }
+        )
+        Spacer(modifier = Modifier.height(9.dp))
+        Text(
+            "قوة الاهتزاز",
+            fontSize = 13.sp, lineHeight = 17.sp,
+            fontWeight = FontWeight.ExtraBold, color = SalawatiColors.TextSecondary
+        )
+        Spacer(modifier = Modifier.height(7.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("light" to "خفيف", "medium" to "متوسط", "normal" to "عادي")
+                .forEach { (id, label) ->
+                    Chip3D(text = label, selected = strength == id) {
+                        onSetVibration(enabled, id)
+                        // Preview the chosen strength right away.
+                        vibrateDhikrDone(context, id)
+                    }
+                }
+        }
+    }
+}
+
+/** Arabic-insensitive matching: strips diacritics and unifies letter forms. */
+private fun normalizeArabic(s: String): String =
+    s.replace(Regex("[\u064B-\u0652\u0670\u0640]"), "")
+        .replace('إ', 'ا').replace('أ', 'ا').replace('آ', 'ا')
+        .replace('ة', 'ه').replace('ى', 'ي')
+        .replace('ؤ', 'و').replace('ئ', 'ي')
+        .trim()
+
+@Composable
+private fun AdhkarSearchResults(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    categories: List<AdhkarCategory>,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
+    val q = normalizeArabic(query)
+    val results = remember(q, categories) {
+        if (q.isBlank()) emptyList()
+        else categories.flatMap { cat ->
+            cat.items.filter { item ->
+                normalizeArabic(item.text).contains(q) ||
+                    normalizeArabic(item.note).contains(q) ||
+                    normalizeArabic(cat.title).contains(q) ||
+                    normalizeArabic(cat.subtitle).contains(q)
+            }.map { cat to it }
+        }
+    }
+    Column(modifier = modifier) {
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester),
+            placeholder = {
+                Text("ابحث عن ذكر…", color = SalawatiColors.TextSecondary, fontWeight = FontWeight.Bold)
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = SalawatiColors.TextPrimary,
+                unfocusedTextColor = SalawatiColors.TextPrimary,
+                focusedBorderColor = SalawatiColors.Gold,
+                unfocusedBorderColor = SalawatiColors.Gold.copy(alpha = 0.45f),
+                focusedContainerColor = Color.White.copy(alpha = 0.05f),
+                unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                cursorColor = SalawatiColors.Gold
+            )
+        )
+        Spacer(modifier = Modifier.height(11.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+            when {
+                q.isBlank() -> Text(
+                    "اكتب كلمة من الذكر اللي بتدور عليه، زي «سبحان الله» أو «أستغفر».",
+                    color = SalawatiColors.TextSecondary,
+                    fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 21.sp
+                )
+                results.isEmpty() -> Text(
+                    "مفيش ذكر مطابق لـ«$query». جرّب كلمة تانية.",
+                    color = SalawatiColors.TextSecondary,
+                    fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 21.sp
+                )
+                else -> {
+                    Text(
+                        "لقينا ${results.size} نتيجة",
+                        color = SalawatiColors.Gold,
+                        fontWeight = FontWeight.Black, fontSize = 13.sp, lineHeight = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(9.dp))
+                    results.forEach { (cat, item) ->
+                        Card3D(
+                            modifier = Modifier.fillMaxWidth(),
+                            corner = 18.dp,
+                            contentPadding = 13.dp,
+                            onClick = { onPick(cat.id) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White.copy(alpha = 0.07f))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        cat.title,
+                                        fontSize = 11.sp, lineHeight = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = SalawatiColors.Gold
+                                    )
+                                }
+                                Text(
+                                    if (item.repeat > 1) "يُقال ${item.repeat} مرة" else "مرة واحدة",
+                                    fontSize = 11.sp, lineHeight = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SalawatiColors.TextSecondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(7.dp))
+                            Text(
+                                item.text,
+                                color = SalawatiColors.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp, lineHeight = 26.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (item.note.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    item.note,
+                                    color = SalawatiColors.TextSecondary.copy(alpha = 0.85f),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp, lineHeight = 17.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(9.dp))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
 @Composable
 private fun AdhkarReader(
     category: AdhkarCategory,
@@ -1233,6 +1473,8 @@ private fun AdhkarReader(
     onIncrementDhikr: (String) -> Unit,
     onDhikrCompleted: (String) -> Unit = {},
     onComplete: () -> Unit,
+    vibrationEnabled: Boolean = true,
+    vibrationStrength: String = "normal",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1326,11 +1568,22 @@ private fun AdhkarReader(
                                 remaining[item.id] = left - 1
                                 onProgress(item.id, item.repeat - (left - 1))
                                 item.formulaId?.let { onIncrementDhikr(it) }
-                                vibrate(context, if (left - 1 == 0) 90 else 18)
-                                if (left - 1 == 0) {
-                                    onDhikrCompleted(item.id)
+                                val itemDone = left - 1 == 0
+                                val categoryDone = category.items.all {
+                                    (remaining[it.id] ?: it.repeat) <= 0
                                 }
-                                if (category.items.all { (remaining[it.id] ?: it.repeat) <= 0 }) {
+                                if (itemDone) {
+                                    if (vibrationEnabled) {
+                                        vibrateDhikrDone(
+                                            context, vibrationStrength,
+                                            categoryDone = categoryDone
+                                        )
+                                    }
+                                    onDhikrCompleted(item.id)
+                                } else {
+                                    vibrate(context, 18)
+                                }
+                                if (categoryDone) {
                                     completed = true
                                     showCompletionDialog = true
                                     onComplete()
