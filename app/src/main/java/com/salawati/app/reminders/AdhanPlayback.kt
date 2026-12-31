@@ -58,7 +58,13 @@ object AdhanPlayback {
      * Any failure with a custom file falls back to the default sound so
      * the adhan is never silent.
      */
-    fun start(context: Context, prayer: Prayer, uriString: String, notificationId: Int) {
+    fun start(
+        context: Context,
+        prayer: Prayer,
+        uriString: String,
+        notificationId: Int,
+        volumePercent: Int = 100
+    ) {
         val appContext = context.applicationContext
         synchronized(lock) {
             stopLocked(appContext, cancelNotification = false)
@@ -66,7 +72,10 @@ object AdhanPlayback {
             val gen = generation
             _active.value = AdhanAlert(prayer.id, prayer.arabicName, notificationId)
             val custom = uriString.isNotBlank()
-            playLocked(appContext, uriString, custom, gen, allowFallback = custom)
+            playLocked(
+                appContext, uriString, custom, gen,
+                allowFallback = custom, volumePercent = volumePercent
+            )
             val cap = if (custom) CUSTOM_CAP_MS else DEFAULT_CAP_MS
             val runnable = Runnable { stop(appContext) }
             timeoutRunnable = runnable
@@ -112,7 +121,8 @@ object AdhanPlayback {
         uriString: String,
         custom: Boolean,
         gen: Int,
-        allowFallback: Boolean
+        allowFallback: Boolean,
+        volumePercent: Int = 100
     ) {
         val uri: Uri? = if (custom) {
             try {
@@ -126,7 +136,10 @@ object AdhanPlayback {
         }
         if (uri == null) {
             if (allowFallback) {
-                playLocked(context, "", custom = false, gen = gen, allowFallback = false)
+                playLocked(
+                    context, "", custom = false, gen = gen,
+                    allowFallback = false, volumePercent = volumePercent
+                )
             } else {
                 stopLocked(context, cancelNotification = true)
             }
@@ -148,6 +161,10 @@ object AdhanPlayback {
                     .build()
             )
             mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+            // User adhan-volume slider (0..100); sqrt curve so the
+            // middle of the slider still sounds clearly audible.
+            val v = kotlin.math.sqrt(volumePercent.coerceIn(0, 100) / 100f)
+            mp.setVolume(v, v)
             mp.isLooping = !custom
             mp.setDataSource(context, uri)
             mp.setOnPreparedListener { prepared ->
@@ -156,7 +173,7 @@ object AdhanPlayback {
                     try {
                         prepared.start()
                     } catch (_: Throwable) {
-                        onPlaybackErrorLocked(context, gen, allowFallback)
+                        onPlaybackErrorLocked(context, gen, allowFallback, volumePercent)
                     }
                 }
             }
@@ -167,17 +184,24 @@ object AdhanPlayback {
             }
             mp.setOnErrorListener { _, _, _ ->
                 synchronized(lock) {
-                    if (gen == generation) onPlaybackErrorLocked(context, gen, allowFallback)
+                    if (gen == generation) {
+                        onPlaybackErrorLocked(context, gen, allowFallback, volumePercent)
+                    }
                 }
                 true
             }
             mp.prepareAsync()
         } catch (_: Throwable) {
-            onPlaybackErrorLocked(context, gen, allowFallback)
+            onPlaybackErrorLocked(context, gen, allowFallback, volumePercent)
         }
     }
 
-    private fun onPlaybackErrorLocked(context: Context, gen: Int, allowFallback: Boolean) {
+    private fun onPlaybackErrorLocked(
+        context: Context,
+        gen: Int,
+        allowFallback: Boolean,
+        volumePercent: Int = 100
+    ) {
         try {
             player?.release()
         } catch (_: Throwable) {
@@ -185,7 +209,10 @@ object AdhanPlayback {
         player = null
         if (allowFallback) {
             // Custom file moved/deleted/unsupported: default sound instead.
-            playLocked(context, "", custom = false, gen = gen, allowFallback = false)
+            playLocked(
+                context, "", custom = false, gen = gen,
+                allowFallback = false, volumePercent = volumePercent
+            )
         } else {
             stopLocked(context, cancelNotification = true)
         }

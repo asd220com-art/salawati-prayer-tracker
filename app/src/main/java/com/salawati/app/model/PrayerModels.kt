@@ -57,118 +57,132 @@ enum class BackgroundTheme(
     /** Ornament stroke color; blended with the chosen accent in the UI. */
     val patternColorHex: Long = 0xFFF5D67B,
     /** Recently added: settings shows a «جديد» badge on it. */
-    val isNew: Boolean = false
+    val isNew: Boolean = false,
+    /** Distinct ornament shape per background (not just a color change). */
+    val patternKind: String = "eight_star"
 ) {
     ISLAMIC_NIGHT(
         id = "islamic_night",
         label = "زاد الملكي",
-        description = "نقش هندسي هادئ",
+        description = "نجوم ثمانية إسلامية",
         topColorHex = 0xFF0A1B3D,
         bottomColorHex = 0xFF040B1E,
-        hasIslamicPattern = true
+        hasIslamicPattern = true,
+        patternKind = "eight_star"
     ),
     OCEAN_TEAL(
         id = "ocean_teal",
         label = "ليل هادئ",
-        description = "التدرج الكلاسيكي",
+        description = "موجات هادئة",
         topColorHex = 0xFF0C2148,
-        bottomColorHex = 0xFF06122C
+        bottomColorHex = 0xFF06122C,
+        patternKind = "waves"
     ),
     MIDNIGHT_STARS(
         id = "midnight_stars",
         label = "سماء ليلية",
-        description = "نجوم خفيفة في السماء",
+        description = "أهلّة ونجوم",
         topColorHex = 0xFF0B1026,
         bottomColorHex = 0xFF1A2142,
-        hasStars = true
+        hasStars = true,
+        patternKind = "crescent_stars"
     ),
     EMERALD_FOREST(
         id = "emerald_forest",
         label = "كحلي مزخرف",
-        description = "نقش هندسي على كحلي عميق",
+        description = "شبكة معيّنات",
         topColorHex = 0xFF081A3E,
         bottomColorHex = 0xFF0E2A5E,
-        hasIslamicPattern = true
+        hasIslamicPattern = true,
+        patternKind = "diamond_lattice"
     ),
     EMERALD_ORNAMENT(
         id = "emerald_ornament",
         label = "زمردي مزخرف",
-        description = "نقش زمردي على كحلي",
+        description = "أرابيسك دوائر متداخلة",
         topColorHex = 0xFF06231F,
         bottomColorHex = 0xFF04141F,
         hasIslamicPattern = true,
         patternColorHex = 0xFF3ED6A5,
-        isNew = true
+        isNew = true,
+        patternKind = "arabesque"
     ),
     PLUM_ORNAMENT(
         id = "plum_ornament",
         label = "عودي مزخرف",
-        description = "نقش وردي هادئ",
+        description = "بتلات ورد",
         topColorHex = 0xFF24102E,
         bottomColorHex = 0xFF0D0718,
         hasIslamicPattern = true,
         patternColorHex = 0xFFE58AC2,
-        isNew = true
+        isNew = true,
+        patternKind = "petals"
     ),
     TEAL_STARS(
         id = "teal_stars",
         label = "فيروزي منقوش",
-        description = "نقش ونجوم فيروزية",
+        description = "شبكة وصلبان هندسية",
         topColorHex = 0xFF04222E,
         bottomColorHex = 0xFF03101E,
         hasIslamicPattern = true,
         hasStars = true,
         patternColorHex = 0xFF4FD8E8,
-        isNew = true
+        isNew = true,
+        patternKind = "grid_cross"
     ),
     ROYAL_PURPLE(
         id = "royal_purple",
         label = "بنفسجي ملكي",
-        description = "نقش ونجوم بنفسجية",
+        description = "أقمار بنفسجية",
         topColorHex = 0xFF1D0F3D,
         bottomColorHex = 0xFF0A061E,
         hasIslamicPattern = true,
         hasStars = true,
         patternColorHex = 0xFFB79CFF,
-        isNew = true
+        isNew = true,
+        patternKind = "moons"
     ),
     BURGUNDY_ORNAMENT(
         id = "burgundy_ornament",
         label = "عنابي مزخرف",
-        description = "نقش عنابي دافئ",
+        description = "دوائر وردية متحدة المركز",
         topColorHex = 0xFF2E0E1C,
         bottomColorHex = 0xFF12060E,
         hasIslamicPattern = true,
         patternColorHex = 0xFFF08AA8,
-        isNew = true
+        isNew = true,
+        patternKind = "rose_circles"
     ),
     SAPPHIRE_STARS(
         id = "sapphire_stars",
         label = "ياقوتي منقوش",
-        description = "نقش ونجوم زرقاء",
+        description = "سداسيات ياقوتية",
         topColorHex = 0xFF061A4A,
         bottomColorHex = 0xFF030B26,
         hasIslamicPattern = true,
         hasStars = true,
         patternColorHex = 0xFF7DB3FF,
-        isNew = true
+        isNew = true,
+        patternKind = "hexagons"
     ),
     DAWN_AMBER(
         id = "dawn_amber",
         label = "فجر كهرماني",
-        description = "نقش ذهبي دافئ",
+        description = "أشعة شمس الفجر",
         topColorHex = 0xFF2A1A08,
         bottomColorHex = 0xFF0E0A04,
         hasIslamicPattern = true,
         patternColorHex = 0xFFFFC46B,
-        isNew = true
+        isNew = true,
+        patternKind = "sun_rays"
     ),
     AMOLED_DARK(
         id = "amoled_dark",
         label = "كربوني داكن",
-        description = "أسود موفّر للطاقة",
+        description = "نقط دقيقة على أسود",
         topColorHex = 0xFF080A0C,
-        bottomColorHex = 0xFF12161A
+        bottomColorHex = 0xFF12161A,
+        patternKind = "dot_grid"
     );
 
     companion object {
@@ -260,6 +274,10 @@ data class AppSettings(
     // v4.9 (additive): ornament visibility slider 0..100 (50 = previous look),
     // bonus XP earned from adhkar, and the grant keys that stop re-farming.
     val backgroundPatternPercent: Int = 50,
+    // v4.11 (additive): adhan volume slider 0..100 and pinned adhkar
+    // categories (heart on the category card, outside the reader).
+    val adhanVolumePercent: Int = 100,
+    val favoriteCategories: Set<String> = emptySet(),
     val bonusXp: Int = 0,
     val xpGrantKeys: Set<String> = emptySet()
 ) {

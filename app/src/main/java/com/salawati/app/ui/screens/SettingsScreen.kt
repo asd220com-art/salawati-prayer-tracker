@@ -54,13 +54,12 @@ import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
 import com.salawati.app.ui.components.GlowingCard3D
-import com.salawati.app.ui.components.IslamicPatternOverlay
+import com.salawati.app.ui.components.BackgroundPatternOverlay
 import com.salawati.app.ui.components.PageTitle
 import com.salawati.app.ui.components.SectionHeading
 import com.salawati.app.ui.components.Card3D
 import com.salawati.app.ui.components.ChevronIcon
 import com.salawati.app.ui.components.GoldDivider
-import com.salawati.app.ui.components.StarfieldOverlay
 import com.salawati.app.ui.components.ZadLogo
 import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
@@ -322,6 +321,13 @@ fun SettingsScreen(
             
             Card3D(corner = 16.dp, contentPadding = 9.dp) {
                 Text(
+                    "حجم خط التطبيق",
+                    color = SalawatiColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
                     "يكبر ويصغر نصوص التطبيق كله بنفس النسبة في كل الصفحات.",
                     color = SalawatiColors.TextSecondary,
                     fontSize = 12.sp,
@@ -378,7 +384,7 @@ fun SettingsScreen(
                             color = SalawatiColors.TextPrimary
                         )
                         Text(
-                            "اتجاه القبلة، المؤذن والتذكيرات، والنسخة الاحتياطية على جوجل",
+                            "اتجاه القبلة، صوت المؤذن وحجمه، أذان كل صلاة والتذكيرات",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = SalawatiColors.TextSecondary
@@ -854,15 +860,9 @@ private fun BackgroundThemeCard(
                 green = ornament.green * 0.55f + accentColor.green * 0.45f,
                 blue = ornament.blue * 0.55f + accentColor.blue * 0.45f
             )
-            if (theme.hasIslamicPattern && patternPercent > 0) {
-                IslamicPatternOverlay(
-                    modifier = Modifier.fillMaxSize(),
-                    color = ornamentColor,
-                    alphaScale = patternPercent.coerceIn(0, 100) / 50f
-                )
-            }
-            if (theme.hasStars && patternPercent > 0) {
-                StarfieldOverlay(
+            if (patternPercent > 0) {
+                BackgroundPatternOverlay(
+                    kind = theme.patternKind,
                     modifier = Modifier.fillMaxSize(),
                     color = ornamentColor,
                     alphaScale = patternPercent.coerceIn(0, 100) / 50f

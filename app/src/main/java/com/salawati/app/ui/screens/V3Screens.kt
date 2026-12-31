@@ -46,7 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -873,7 +873,7 @@ fun AdhkarScreen(
     state: UiState,
     initialCategoryId: String?,
     onCompleteCategory: (String) -> Unit,
-    onToggleFavorite: (String) -> Unit,
+    onToggleFavoriteCategory: (String) -> Unit = {},
     onIncrementDhikr: (String) -> Unit,
     onDhikrCompleted: (String, String) -> Unit = { _, _ -> },
     onSetReminder: (Boolean) -> Unit,
@@ -971,14 +971,30 @@ fun AdhkarScreen(
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
             ) {
-                val cats = AdhkarData.categories + favCategory
+                // Heart-pinned categories come first, in their usual
+                // relative order; the rest follow as before.
+                val pinnedCats = state.settings.favoriteCategories
+                val cats = (AdhkarData.categories + favCategory)
+                    .sortedByDescending { pinnedCats.contains(it.id) }
                 cats.chunked(2).forEach { rowCats ->
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         rowCats.forEach { cat ->
                             val doneToday = state.adhkarDone[state.todayKey]?.contains(cat.id) == true
+                            // Heart badge rides OUTSIDE the category card,
+                            // on its physical bottom-left edge (where
+                            // ALaa marked), and pins the category.
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 13.dp, bottom = 15.dp)
+                            ) {
                             Card3D(
-                                modifier = Modifier.weight(1f),
-                                glow = SalawatiColors.GlowBlue,
+                                modifier = Modifier.fillMaxWidth(),
+                                glow = if (pinnedCats.contains(cat.id)) {
+                                    SalawatiColors.GoldDeep
+                                } else {
+                                    SalawatiColors.GlowBlue
+                                },
                                 corner = 18.dp,
                                 contentPadding = 10.dp,
                                 onClick = { directReader = false; selectedId = cat.id }
@@ -1009,6 +1025,41 @@ fun AdhkarScreen(
                                     textAlign = TextAlign.Center
                                 )
                               }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(AbsoluteAlignment.BottomLeft)
+                                    .offset(x = (-13).dp, y = 15.dp)
+                                    .size(38.dp)
+                                    .shadow(
+                                        10.dp, CircleShape,
+                                        ambientColor = SalawatiColors.GoldDeep,
+                                        spotColor = SalawatiColors.GoldDeep
+                                    )
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(
+                                                Color(0xFF2A4A8A),
+                                                Color(0xFF12295C),
+                                                Color(0xFF081A3E)
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        1.5.dp,
+                                        SalawatiColors.Gold.copy(alpha = 0.85f),
+                                        CircleShape
+                                    )
+                                    .clickable { onToggleFavoriteCategory(cat.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (pinnedCats.contains(cat.id)) {
+                                    DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(23.dp))
+                                } else {
+                                    Text("♡", fontSize = 20.sp, color = SalawatiColors.Gold)
+                                }
+                            }
                             }
                         }
                         if (rowCats.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -1046,7 +1097,7 @@ fun AdhkarScreen(
             if (selected.items.isEmpty()) {
                 Card3D {
                     Text(
-                        "لسه مفيش أذكار مفضلة. دوس على القلب جنب أي ذكر عشان تحفظه هنا.",
+                        "لسه مفيش أذكار مفضلة محفوظة هنا. القلب اللي على مربع كل تصنيف بره بيثبّت التصنيف فوق في أول الصفحة.",
                         color = SalawatiColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
@@ -1056,9 +1107,7 @@ fun AdhkarScreen(
             } else {
                 AdhkarReader(
                     category = selected,
-                    favorites = favorites,
                     alreadyDone = state.adhkarDone[state.todayKey]?.contains(selected.id) == true,
-                    onToggleFavorite = onToggleFavorite,
                     onIncrementDhikr = onIncrementDhikr,
                     onDhikrCompleted = { itemId -> onDhikrCompleted(selected.id, itemId) },
                     onComplete = { onCompleteCategory(selected.id) },
@@ -1171,9 +1220,7 @@ private fun AdhkarReminderSettingsCard(
 @Composable
 private fun AdhkarReader(
     category: AdhkarCategory,
-    favorites: Set<String>,
     alreadyDone: Boolean,
-    onToggleFavorite: (String) -> Unit,
     onIncrementDhikr: (String) -> Unit,
     onDhikrCompleted: (String) -> Unit = {},
     onComplete: () -> Unit,
@@ -1243,9 +1290,9 @@ private fun AdhkarReader(
                 // Wide card in the spirit of the reference: category chip,
                 // dhikr text filling the card width, virtue note, then a
                 // big count circle beside a progress bar with done/left.
-                // The favorite heart sits at the card's bottom-left corner,
-                // outside the text, and never counts a repetition.
-                Box(modifier = Modifier.padding(bottom = 24.dp)) {
+                // No heart inside the reader: the heart lives outside,
+                // on the category card in the adhkar page.
+                Box(modifier = Modifier.padding(bottom = 14.dp)) {
                     Card3D(
                         glow = if (finished) Color(0xFF0E7A4D) else SalawatiColors.GlowBlue,
                         corner = 22.dp,
@@ -1421,34 +1468,6 @@ private fun AdhkarReader(
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                    }
-                    // Favorite heart as a badge riding ON the card edge:
-                    // half outside the bottom-left corner, like ALaa marked.
-                    Box(
-                        modifier = Modifier
-                            .align(BiasAlignment(-1f, 1f)) // physical bottom-left, even in RTL
-                            .offset(x = (-14).dp, y = 14.dp)
-                            .size(42.dp)
-                            .shadow(
-                                10.dp, CircleShape,
-                                ambientColor = SalawatiColors.GoldDeep,
-                                spotColor = SalawatiColors.GoldDeep
-                            )
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(Color(0xFF2A4A8A), Color(0xFF12295C), Color(0xFF081A3E))
-                                )
-                            )
-                            .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.85f), CircleShape)
-                            .clickable { onToggleFavorite(item.id) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (favorites.contains(item.id)) {
-                            DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(25.dp))
-                        } else {
-                            Text("♡", fontSize = 22.sp, color = SalawatiColors.Gold)
-                        }
                     }
                 }
             }

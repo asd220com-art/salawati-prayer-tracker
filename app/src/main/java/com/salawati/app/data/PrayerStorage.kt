@@ -126,6 +126,10 @@ class PrayerStorage(context: Context) {
             st.put("fontScalePercent", p.settings.fontScalePercent)
             st.put("statsNotes", p.settings.statsNotes)
             st.put("backgroundPatternPercent", p.settings.backgroundPatternPercent)
+            st.put("adhanVolumePercent", p.settings.adhanVolumePercent)
+            val favCatArr = JSONArray()
+            p.settings.favoriteCategories.forEach { favCatArr.put(it) }
+            st.put("favoriteCategories", favCatArr)
             st.put("bonusXp", p.settings.bonusXp)
             val xpArr = JSONArray()
             p.settings.xpGrantKeys.forEach { xpArr.put(it) }
@@ -234,6 +238,8 @@ class PrayerStorage(context: Context) {
                         fontScalePercent = stObj.optInt("fontScalePercent", 100).coerceIn(80, 130),
                         statsNotes = stObj.optString("statsNotes", ""),
                         backgroundPatternPercent = stObj.optInt("backgroundPatternPercent", 50).coerceIn(0, 100),
+                        adhanVolumePercent = stObj.optInt("adhanVolumePercent", 100).coerceIn(0, 100),
+                        favoriteCategories = jsonToStringList(stObj.optJSONArray("favoriteCategories")).toSet(),
                         bonusXp = stObj.optInt("bonusXp", 0).coerceAtLeast(0),
                         xpGrantKeys = jsonToStringList(stObj.optJSONArray("xpGrantKeys")).toSet()
                     )

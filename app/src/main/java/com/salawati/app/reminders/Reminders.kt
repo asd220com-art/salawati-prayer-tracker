@@ -36,6 +36,7 @@ object ReminderScheduler {
     const val ACTION_CUSTOM = "com.salawati.app.CUSTOM_REMINDER"
     const val ACTION_STOP_ADHAN = "com.salawati.app.STOP_ADHAN"
     const val EXTRA_PRAYER = "prayer_id"
+    const val EXTRA_TRIGGER_AT = "trigger_at"
     const val EXTRA_KIND = "kind"
     const val EXTRA_CUSTOM_ID = "custom_id"
 
@@ -83,6 +84,10 @@ object ReminderScheduler {
         context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     private fun setAlarm(context: Context, triggerAt: Long, pending: PendingIntent) {
+        // Never arm an alarm in the past: Android would deliver it
+        // immediately, which is how stale adhans used to burst out
+        // one after another when the app was opened late.
+        if (triggerAt <= System.currentTimeMillis() + 1_000L) return
         val am = alarmManager(context)
         try {
             val canExact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
@@ -103,11 +108,13 @@ object ReminderScheduler {
         context: Context,
         action: String,
         requestCode: Int,
-        extras: Map<String, String> = emptyMap()
+        extras: Map<String, String> = emptyMap(),
+        triggerAt: Long = 0L
     ): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             this.action = action
             extras.forEach { (k, v) -> putExtra(k, v) }
+            if (triggerAt > 0L) putExtra(EXTRA_TRIGGER_AT, triggerAt)
         }
         return PendingIntent.getBroadcast(
             context,
@@ -127,16 +134,21 @@ object ReminderScheduler {
         }
         // Schedule the next occurrence of each prayer (today or tomorrow).
         Prayer.entries.forEachIndexed { idx, prayer ->
+            var at = today.timeOf(prayer)
+            if (at <= now) at = tomorrow.timeOf(prayer)
+            // The intended trigger time rides inside the intent so the
+            // receiver can tell a punctual adhan from one the system
+            // deferred (Doze / battery / inexact alarm) and delivered
+            // late, e.g. when the app is opened hours later.
             val pending = broadcast(
                 context, ACTION_ADHAN, REQ_ADHAN_BASE + idx,
-                mapOf(EXTRA_PRAYER to prayer.id)
+                mapOf(EXTRA_PRAYER to prayer.id),
+                triggerAt = at
             )
             if (!settings.prayerNotificationsEnabled || !settings.adhanOn(prayer.id)) {
                 alarmManager(context).cancel(pending)
                 return@forEachIndexed
             }
-            var at = today.timeOf(prayer)
-            if (at <= now) at = tomorrow.timeOf(prayer)
             setAlarm(context, at, pending)
         }
     }
@@ -342,7 +354,8 @@ class ReminderReceiver : BroadcastReceiver() {
             ReminderScheduler.ACTION_ADHAN -> {
                 val prayer = Prayer.fromId(intent.getStringExtra(ReminderScheduler.EXTRA_PRAYER))
                 if (prayer != null && settings.prayerNotificationsEnabled &&
-                    settings.adhanOn(prayer.id)
+                    settings.adhanOn(prayer.id) &&
+                    isPunctualAdhan(context, intent, prayer, settings)
                 ) {
                     // Fajr may carry its own sound file; otherwise the
                     // general muezzin file, otherwise the default sound.
@@ -353,7 +366,10 @@ class ReminderReceiver : BroadcastReceiver() {
                     // sounds (custom file up to its cap, default sound
                     // looped up to its shorter cap, or until stopped).
                     val pendingResult = goAsync()
-                    AdhanPlayback.start(context, prayer, soundUri, notificationId)
+                    AdhanPlayback.start(
+                        context, prayer, soundUri, notificationId,
+                        volumePercent = settings.adhanVolumePercent
+                    )
                     Thread {
                         try {
                             val cap = if (soundUri.isNotBlank()) {
@@ -495,6 +511,38 @@ class ReminderReceiver : BroadcastReceiver() {
                 com.salawati.app.update.UpdateScheduler.schedule(context)
             }
         }
+    }
+
+    /**
+     * True only when this adhan is firing at (about) its real prayer
+     * time. Alarms the system deferred — Doze, battery restrictions or
+     * inexact alarms when exact-alarm permission is off — can be
+     * delivered in a burst when the phone wakes or the app opens;
+     * those stale adhans (Dhuhr, then Asr, then Maghrib...) must be
+     * dropped silently, never announced late. A small grace window
+     * keeps a slightly delayed delivery working, and each prayer
+     * fires at most once per day.
+     */
+    private fun isPunctualAdhan(
+        context: Context,
+        intent: Intent,
+        prayer: Prayer,
+        settings: AppSettings
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        var intended = intent.getLongExtra(ReminderScheduler.EXTRA_TRIGGER_AT, 0L)
+        if (intended <= 0L) {
+            // Alarm armed by an older version without the extra:
+            // judge against today's computed time for this prayer.
+            intended = PrayerTimes.forDate(DateUtils.todayKey(), settings).timeOf(prayer)
+        }
+        val graceMs = 2 * 60_000L
+        if (now < intended - 60_000L || now > intended + graceMs) return false
+        val prefs = context.getSharedPreferences("zad_adhan_guard", Context.MODE_PRIVATE)
+        val key = "fired_${prayer.id}_${intended / 60_000L}"
+        if (prefs.getBoolean(key, false)) return false
+        prefs.edit().putBoolean(key, true).apply()
+        return true
     }
 
     /**

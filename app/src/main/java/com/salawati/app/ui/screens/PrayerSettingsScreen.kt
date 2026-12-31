@@ -37,7 +37,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -189,6 +193,8 @@ fun PrayerSettingsScreen(
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
+            val pv = kotlin.math.sqrt(settings.adhanVolumePercent.coerceIn(0, 100) / 100f)
+            player.setVolume(pv, pv)
             player.setDataSource(context, Uri.parse(uriString))
             player.setOnPreparedListener {
                 try {
@@ -442,6 +448,80 @@ fun PrayerSettingsScreen(
                 "الصيغ المدعومة: mp3 / m4a / ogg / wav. اختر ملفاً واضحاً، " +
                     "وسيُحفظ اختيارك ويعمل عند كل أذان حتى بعد إعادة تشغيل الجهاز. " +
                     "لو اتحذف الملف من مكانه، هنرجع تلقائياً لصوت المنبه الافتراضي.",
+                color = SalawatiColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        /* ---------- adhan volume ---------- */
+        SectionTitle3D("حجم صوت الأذان")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            var volumeDraft by remember(settings.adhanVolumePercent) {
+                mutableFloatStateOf(settings.adhanVolumePercent.toFloat())
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "قوة صوت الأذان",
+                    color = SalawatiColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "${volumeDraft.toInt()}%",
+                    color = SalawatiColors.Gold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Slider(
+                value = volumeDraft,
+                onValueChange = { v ->
+                    volumeDraft = v
+                    // Live-adjust a running preview so he hears the level.
+                    val pv = kotlin.math.sqrt(v.coerceIn(0f, 100f) / 100f)
+                    try {
+                        previewPlayer.value?.setVolume(pv, pv)
+                    } catch (_: Throwable) {
+                    }
+                },
+                onValueChangeFinished = {
+                    onUpdateSettings {
+                        it.copy(adhanVolumePercent = volumeDraft.toInt().coerceIn(0, 100))
+                    }
+                },
+                valueRange = 0f..100f,
+                colors = SliderDefaults.colors(
+                    thumbColor = SalawatiColors.Gold,
+                    activeTrackColor = SalawatiColors.Gold,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "هادئ",
+                    color = SalawatiColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "أعلى صوت",
+                    color = SalawatiColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                "بيتحكم في صوت الأذان كله: الافتراضي وصوت المؤذن اللي اخترته وصوت الفجر. " +
+                    "جرّبه بزر المعاينة فوق وانت بتسحب الشريط.",
                 color = SalawatiColors.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold

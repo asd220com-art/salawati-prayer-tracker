@@ -264,6 +264,25 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         persist()
     }
 
+    /** Heart on a category card: pin/unpin that adhkar category. */
+    fun toggleFavoriteCategory(categoryId: String) {
+        var pinned = false
+        _state.update { st ->
+            val favs = st.settings.favoriteCategories.toMutableSet()
+            if (favs.contains(categoryId)) favs.remove(categoryId)
+            else {
+                favs.add(categoryId)
+                pinned = true
+            }
+            st.copy(settings = st.settings.copy(favoriteCategories = favs))
+        }
+        persist()
+        showToast(
+            if (pinned) "اتثبّت التصنيف فوق في أول صفحة الأذكار ❤"
+            else "اتشال تثبيت التصنيف"
+        )
+    }
+
     fun setProfileName(name: String) {
         val clean = name.trim().take(30)
         _state.update { it.copy(settings = it.settings.copy(profileName = clean)) }
