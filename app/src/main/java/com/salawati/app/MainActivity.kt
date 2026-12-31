@@ -321,6 +321,7 @@ private fun SalawatiApp(
                                     )
                                 },
                                 onShowToast = vm::showToast,
+                                onUpdateSettings = vm::updateSettings,
                                 onOpenMore = { push(Dest.Sub(SubPage.MORE)) }
                             )
                         }

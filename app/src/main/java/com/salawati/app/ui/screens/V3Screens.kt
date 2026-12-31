@@ -192,22 +192,36 @@ fun HomeScreen(
                 name = name,
                 size = 48.dp
             ) { onOpenProfile() }
-            Column(
+            Box(
                 modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    "نقاطي",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SalawatiColors.TextSecondary
-                )
-                Text(
-                    "♛ ${rewards.xp}",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Black,
-                    color = SalawatiColors.Gold
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.34f))
+                        .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 18.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(
+                        "نقاطي",
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 1,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                    Text(
+                        "♛ ${rewards.xp}",
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        maxLines = 1,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.Gold
+                    )
+                }
             }
             Box(
                 modifier = Modifier
@@ -223,7 +237,7 @@ fun HomeScreen(
         }
 
         // Greeting + time-based adhkar + quick stats
-        Card3D(corner = 20.dp, contentPadding = 13.dp) {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -313,14 +327,15 @@ fun HomeScreen(
         Card3D(
             modifier = Modifier.weight(1f),
             corner = 20.dp,
-            contentPadding = 13.dp
+            contentPadding = 11.dp,
+            fillHeight = true
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("متابعة الصلاة", fontSize = 17.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                Text("متابعة الصلاة", fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                 Text(
                     "$todayDone من ٥",
                     color = SalawatiColors.Gold,
@@ -346,11 +361,13 @@ fun HomeScreen(
                         .weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RoundMedallion(prayerKind(prayer), size = 36.dp)
+                    RoundMedallion(prayerKind(prayer), size = 32.dp)
                     Spacer(modifier = Modifier.width(9.dp))
                     Text(
                         prayer.arabicName,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 1,
                         fontWeight = FontWeight.ExtraBold,
                         color = SalawatiColors.TextPrimary,
                         modifier = Modifier.weight(1f)
@@ -373,13 +390,13 @@ fun HomeScreen(
                         } else SalawatiColors.TextPrimary
                     )
                     Spacer(modifier = Modifier.width(9.dp))
-                    CheckCircle3D(checked = prayed, size = 32.dp) { onTogglePrayer(prayer) }
+                    CheckCircle3D(checked = prayed, size = 30.dp) { onTogglePrayer(prayer) }
                 }
             }
         }
 
         // Salawat reminder
-        Card3D(corner = 20.dp, contentPadding = 12.dp) {
+        Card3D(corner = 20.dp, contentPadding = 10.dp) {
             ToggleRow3D(
                 title = "الصلاة على النبي ﷺ",
                 subtitle = "تذكير صوتي كل ${state.settings.salawatIntervalMin} دقيقة",

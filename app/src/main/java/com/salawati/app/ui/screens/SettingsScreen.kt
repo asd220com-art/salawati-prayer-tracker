@@ -82,6 +82,7 @@ fun SettingsScreen(
     onRestoreFromDrive: () -> Unit,
     onRequestWipe: () -> Unit,
     onShowToast: (String) -> Unit,
+    onUpdateSettings: ((com.salawati.app.model.AppSettings) -> com.salawati.app.model.AppSettings) -> Unit = {},
     onOpenMore: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -146,11 +147,11 @@ fun SettingsScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(horizontal = 13.dp, vertical = 2.dp)
         ) {
             // More: qibla, adhan/reminders hub, Drive backup
             SectionHeading("المزيد")
-            Card3D(onClick = onOpenMore) {
+            Card3D(onClick = onOpenMore, corner = 18.dp, contentPadding = 11.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -179,14 +180,14 @@ fun SettingsScreen(
                 borderAlpha = 0.28f,
                 elevation = 8.dp
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(11.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(46.dp)
                                 .shadow(8.dp, CircleShape, ambientColor = accentColor, spotColor = accentColor)
                                 .clip(CircleShape)
                                 .background(
@@ -278,7 +279,7 @@ fun SettingsScreen(
                 tintColor = SalawatiColors.CardBg,
                 glowColor = accentColor
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(11.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = AppIcons.Palette,
@@ -304,7 +305,7 @@ fun SettingsScreen(
                             val isSelected = state.settings.accent.equals(hex, ignoreCase = true)
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(38.dp)
                                     .shadow(
                                         elevation = if (isSelected) 10.dp else 2.dp,
                                         shape = CircleShape,
@@ -365,6 +366,56 @@ fun SettingsScreen(
             }
 
 
+            // Font scale for the whole app (moved here from prayer settings;
+            // applied globally in MainActivity via LocalDensity, so every
+            // screen, dialog and in-app banner scales by the same ratio)
+            SectionHeading("حجم خط التطبيق")
+            Card3D(corner = 18.dp, contentPadding = 11.dp) {
+                Text(
+                    "يكبر ويصغر نصوص التطبيق كله بنفس النسبة في كل الصفحات.",
+                    color = SalawatiColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    FontStepButtonSettings(text = "−", enabled = state.settings.fontScalePercent > 80) {
+                        onUpdateSettings {
+                            it.copy(fontScalePercent = (it.fontScalePercent - 10).coerceIn(80, 130))
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "${state.settings.fontScalePercent}%",
+                            color = SalawatiColors.TextPrimary,
+                            fontSize = 24.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                        Text(
+                            "إعادة ضبط 100%",
+                            color = SalawatiColors.Gold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onUpdateSettings { it.copy(fontScalePercent = 100) } }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    FontStepButtonSettings(text = "+", enabled = state.settings.fontScalePercent < 130) {
+                        onUpdateSettings {
+                            it.copy(fontScalePercent = (it.fontScalePercent + 10).coerceIn(80, 130))
+                        }
+                    }
+                }
+            }
+
             // 3. Google Drive backup
             SectionHeading("النسخة الاحتياطية على حساب جوجل")
             GlowingCard3D(
@@ -372,7 +423,7 @@ fun SettingsScreen(
                 tintColor = SalawatiColors.CardBg,
                 glowColor = Color(0xFF4A8FE0)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(11.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = AppIcons.Cloud,
@@ -457,7 +508,7 @@ fun SettingsScreen(
                 tintColor = SalawatiColors.CardBg,
                 glowColor = accentColor
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(11.dp)) {
                     Text(
                         text = "الإصدار الحالي: $currentVersion",
                         fontSize = 13.sp,
@@ -539,7 +590,7 @@ fun SettingsScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .background(SalawatiColors.Missed)
                     .clickable(onClick = onRequestWipe)
-                    .padding(vertical = 13.dp),
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -695,7 +746,7 @@ private fun SettingsActionButton(
             .clip(RoundedCornerShape(14.dp))
             .background(if (enabled) background else background.copy(alpha = 0.4f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 8.dp),
+            .padding(vertical = 9.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -718,7 +769,7 @@ private fun BackgroundThemeCard(
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
-            .width(106.dp)
+            .width(94.dp)
             .shadow(
                 elevation = if (selected) 8.dp else 2.dp,
                 shape = shape,
@@ -741,7 +792,7 @@ private fun BackgroundThemeCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(52.dp)
         ) {
             if (theme.hasIslamicPattern) {
                 IslamicPatternOverlay(modifier = Modifier.fillMaxSize())
@@ -783,5 +834,32 @@ private fun BackgroundThemeCard(
                 maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+private fun FontStepButtonSettings(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(
+                if (enabled) Brush.verticalGradient(
+                    listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                ) else Brush.verticalGradient(
+                    listOf(Color(0xFF2A3A5E), Color(0xFF16264A))
+                )
+            )
+            .border(1.dp, SalawatiColors.Gold.copy(alpha = if (enabled) 0.9f else 0.3f), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            fontSize = 22.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Black,
+            color = if (enabled) Color(0xFF2A1E03) else SalawatiColors.TextMuted
+        )
     }
 }

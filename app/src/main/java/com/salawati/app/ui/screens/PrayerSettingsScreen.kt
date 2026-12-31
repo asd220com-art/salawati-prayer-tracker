@@ -806,60 +806,6 @@ fun PrayerSettingsScreen(
             }
         }
 
-        /* ---------- font scale ---------- */
-        SectionTitle3D("حجم خط التطبيق")
-        Card3D(corner = 20.dp, contentPadding = 11.dp) {
-            Text(
-                "يكبر ويصغر نصوص كل التطبيق بنفس النسبة، من غير ما يغيّر مواقيت الصلاة.",
-                color = SalawatiColors.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(7.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                FontStepButton(text = "−", enabled = settings.fontScalePercent > 80) {
-                    onUpdateSettings {
-                        it.copy(
-                            fontScalePercent =
-                                (it.fontScalePercent - 10).coerceIn(80, 130)
-                        )
-                    }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "${settings.fontScalePercent}%",
-                        color = SalawatiColors.TextPrimary,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        "إعادة ضبط 100%",
-                        color = SalawatiColors.Gold,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                onUpdateSettings { it.copy(fontScalePercent = 100) }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-                FontStepButton(text = "+", enabled = settings.fontScalePercent < 130) {
-                    onUpdateSettings {
-                        it.copy(
-                            fontScalePercent =
-                                (it.fontScalePercent + 10).coerceIn(80, 130)
-                        )
-                    }
-                }
-            }
-        }
-
         /* ---------- home-screen widget ---------- */
         SectionTitle3D("ويدجت الشاشة الرئيسية")
         Card3D(corner = 20.dp, contentPadding = 11.dp) {
@@ -1077,40 +1023,6 @@ private fun ReminderTimeRow(
     }
 }
 
-@Composable
-private fun FontStepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
-    val shape = CircleShape
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .shadow(
-                9.dp, shape,
-                ambientColor = SalawatiColors.GoldDeep.copy(alpha = if (enabled) 0.55f else 0.15f),
-                spotColor = SalawatiColors.GoldDeep.copy(alpha = if (enabled) 0.65f else 0.15f)
-            )
-            .clip(shape)
-            .background(
-                Brush.radialGradient(
-                    listOf(Color(0xFF33599F), SalawatiColors.NavyCardMid, Color(0xFF081630))
-                )
-            )
-            .border(
-                1.2.dp,
-                SalawatiColors.Gold.copy(alpha = if (enabled) 0.85f else 0.3f),
-                shape
-            )
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text,
-            color = if (enabled) SalawatiColors.TextPrimary else SalawatiColors.TextDim,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center
-        )
-    }
-}
 
 private fun showTimePicker(
     context: Context,

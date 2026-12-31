@@ -49,7 +49,7 @@ fun PageTitle(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 16.dp, bottom = 8.dp),
+            .padding(top = 8.dp, bottom = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -75,7 +75,7 @@ fun SectionHeading(text: String) {
         fontSize = 16.sp,
         fontWeight = FontWeight.Bold,
         color = SalawatiColors.TextPrimary,
-        modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 18.dp, bottom = 10.dp)
+        modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 13.dp, bottom = 7.dp)
     )
 }
 
