@@ -12,7 +12,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.salawati.app.MainActivity
@@ -30,6 +29,9 @@ object UpdateNotifier {
     const val ID_AVAILABLE = 9101
     const val ID_PROGRESS = 9102
     const val ID_DOWNLOADED = 9103
+
+    fun manager(context: Context): NotificationManager =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -74,7 +76,7 @@ object UpdateNotifier {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(ID_AVAILABLE, notification)
+            manager(context).notify(ID_AVAILABLE, notification)
         } catch (_: SecurityException) {
             // Notification permission not granted; in-app banner still works.
         }
@@ -111,7 +113,7 @@ object UpdateNotifier {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         try {
-            val nm = NotificationManagerCompat.from(context)
+            val nm = manager(context)
             nm.cancel(ID_PROGRESS)
             nm.cancel(ID_AVAILABLE)
             nm.notify(ID_DOWNLOADED, notification)
@@ -121,7 +123,7 @@ object UpdateNotifier {
 
     fun cancelAll(context: Context) {
         try {
-            val nm = NotificationManagerCompat.from(context)
+            val nm = manager(context)
             nm.cancel(ID_AVAILABLE)
             nm.cancel(ID_PROGRESS)
             nm.cancel(ID_DOWNLOADED)
@@ -260,7 +262,7 @@ class UpdateDownloadService : Service() {
                     if (percent != lastPercent) {
                         lastPercent = percent
                         try {
-                            NotificationManagerCompat.from(applicationContext).notify(
+                            UpdateNotifier.manager(applicationContext).notify(
                                 UpdateNotifier.ID_PROGRESS,
                                 UpdateNotifier.progressNotification(
                                     applicationContext, release.version, percent
@@ -280,7 +282,7 @@ class UpdateDownloadService : Service() {
                     "تعذّر تنزيل التحديث، تأكد من الإنترنت ودوس إعادة المحاولة."
                 )
                 try {
-                    NotificationManagerCompat.from(applicationContext)
+                    UpdateNotifier.manager(applicationContext)
                         .cancel(UpdateNotifier.ID_PROGRESS)
                 } catch (_: Throwable) {
                 }
