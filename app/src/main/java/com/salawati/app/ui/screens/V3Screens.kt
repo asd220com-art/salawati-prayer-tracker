@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -173,13 +174,14 @@ fun HomeScreen(
     // Compact single-screen home at 100%. When the user enlarges the app
     // font, the page scrolls and cards keep their natural height instead
     // of squeezing rows or clipping text.
-    val bigFont = state.settings.fontScalePercent > 100
+    // Always scrollable with natural card heights: rows never share a
+    // leftover height by weight, so nothing squeezes at any font scale.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (bigFont) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-            .padding(horizontal = 13.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Top bar in one box: profile (right in RTL), points (center), settings (left)
         Row(
@@ -241,13 +243,15 @@ fun HomeScreen(
         }
 
         // Greeting + time-based adhkar + quick stats
-        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+        Card3D(corner = 20.dp, contentPadding = 9.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         if (isMorning) "صباح الخير يا $name" else "مساء الخير يا $name",
                         color = SalawatiColors.Gold,
-                        fontSize = 22.sp,
+                        fontSize = 19.sp,
+                        lineHeight = 24.sp,
+                        maxLines = 1,
                         fontWeight = FontWeight.Black
                     )
                     Text(
@@ -257,19 +261,19 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                DrawnIcon(DrawnKind.MOSQUE, modifier = Modifier.size(56.dp))
+                DrawnIcon(DrawnKind.MOSQUE, modifier = Modifier.size(42.dp))
             }
             if (!adhkarDoneToday) {
-                Spacer(modifier = Modifier.height(9.dp))
+                Spacer(modifier = Modifier.height(7.dp))
                 GoldButton3D(text = adhkarButton) { onOpenAdhkar(adhkarId) }
             }
-            Spacer(modifier = Modifier.height(9.dp))
+            Spacer(modifier = Modifier.height(7.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(15.dp))
                     .background(Color.Black.copy(alpha = 0.34f))
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = 5.dp)
             ) {
                 QuickStat("$todayDone/٥", "صلوات اليوم", Modifier.weight(1f))
                 QuickStat("$todayDhikr", "تسبيحاتك", Modifier.weight(1f))
@@ -283,14 +287,14 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f),
                 glow = SalawatiColors.GlowBlue,
                 corner = 20.dp,
-                contentPadding = 12.dp,
+                contentPadding = 9.dp,
                 onClick = { onNavigate(AppTab.ADHKAR) }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    MedallionIcon(DrawnKind.BOOK, size = 46.dp, iconSize = 32.dp)
+                    MedallionIcon(DrawnKind.BOOK, size = 38.dp, iconSize = 27.dp)
                     Spacer(modifier = Modifier.width(9.dp))
                     Column {
-                        Text("الأذكار", fontSize = 18.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                        Text("الأذكار", fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                         Text(
                             "${AdhkarData.allItems().size} ذكرًا",
                             color = SalawatiColors.Gold,
@@ -306,14 +310,14 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f),
                 glow = SalawatiColors.GlowBlue,
                 corner = 20.dp,
-                contentPadding = 12.dp,
+                contentPadding = 9.dp,
                 onClick = { onNavigate(AppTab.TASBEEH) }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    MedallionIcon(DrawnKind.BEADS, size = 46.dp, iconSize = 32.dp)
+                    MedallionIcon(DrawnKind.BEADS, size = 38.dp, iconSize = 27.dp)
                     Spacer(modifier = Modifier.width(9.dp))
                     Column {
-                        Text("المسبحة", fontSize = 18.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                        Text("المسبحة", fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                         Text(
                             "${DhikrFormula.entries.size} صيغ",
                             color = SalawatiColors.Gold,
@@ -329,10 +333,8 @@ fun HomeScreen(
 
         // Prayer tracking (compact rows)
         Card3D(
-            modifier = if (bigFont) Modifier.height(360.dp) else Modifier.weight(1f),
             corner = 20.dp,
-            contentPadding = 11.dp,
-            fillHeight = true
+            contentPadding = 10.dp
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -362,10 +364,11 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .heightIn(min = 40.dp)
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RoundMedallion(prayerKind(prayer), size = 32.dp)
+                    RoundMedallion(prayerKind(prayer), size = 30.dp)
                     Spacer(modifier = Modifier.width(9.dp))
                     Text(
                         prayer.arabicName,
@@ -400,7 +403,7 @@ fun HomeScreen(
         }
 
         // Salawat reminder
-        Card3D(corner = 20.dp, contentPadding = 10.dp) {
+        Card3D(corner = 20.dp, contentPadding = 8.dp) {
             ToggleRow3D(
                 title = "الصلاة على النبي ﷺ",
                 subtitle = "تذكير صوتي كل ${state.settings.salawatIntervalMin} دقيقة",
@@ -414,7 +417,7 @@ fun HomeScreen(
 @Composable
 private fun QuickStat(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color.White)
+        Text(value, fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, fontWeight = FontWeight.Black, color = Color.White)
         Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
     }
 }
@@ -470,11 +473,10 @@ fun PrayerTabScreen(
     // prayers + sunrise sharing the remaining height by weight, then a
     // compact tracker row. With enlarged font the page scrolls and the
     // prayer rows keep a comfortable fixed height instead of narrowing.
-    val bigFont = state.settings.fontScalePercent > 100
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (bigFont) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
@@ -579,9 +581,7 @@ fun PrayerTabScreen(
         Spacer(modifier = Modifier.height(7.dp))
         val daySunnah = state.sunnah[state.todayKey] ?: emptySet()
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (bigFont) Modifier.height(600.dp) else Modifier.weight(1f)),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Prayer.entries.forEach { prayer ->
@@ -598,7 +598,7 @@ fun PrayerTabScreen(
                     onToggleSunnah = onToggleSunnah,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .heightIn(min = 78.dp)
                 )
                 if (prayer == Prayer.FAJR) {
                     PrayerRow3D(
@@ -611,7 +611,7 @@ fun PrayerTabScreen(
                         onTap = {},
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(0.72f)
+                            .heightIn(min = 60.dp)
                     )
                 }
             }
@@ -797,7 +797,8 @@ private fun CompactSunnahChip(text: String, selected: Boolean, onClick: () -> Un
                 shape
             )
             .clickable { onClick() }
-            .padding(horizontal = 9.dp, vertical = 3.dp),
+            .heightIn(min = 30.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -806,7 +807,8 @@ private fun CompactSunnahChip(text: String, selected: Boolean, onClick: () -> Un
             fontSize = 11.sp,
             lineHeight = 15.sp,
             fontWeight = FontWeight.ExtraBold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -864,6 +866,7 @@ fun AdhkarScreen(
     // returns to the previous page. Opened from the categories list: back
     // returns to the list.
     var directReader by remember(initialCategoryId) { mutableStateOf(initialCategoryId != null) }
+    var showAdhkarSettings by remember { mutableStateOf(false) }
     fun readerBack() {
         if (directReader && onBackFromReader != null) {
             onBackFromReader()
@@ -873,6 +876,7 @@ fun AdhkarScreen(
         }
     }
     BackHandler(enabled = selectedId != null) { readerBack() }
+    BackHandler(enabled = selectedId == null && showAdhkarSettings) { showAdhkarSettings = false }
     val favorites = state.settings.favoriteAdhkar
     val favCategory = remember(favorites) {
         AdhkarCategory(
@@ -892,8 +896,56 @@ fun AdhkarScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 15.dp, vertical = 12.dp)
     ) {
-        if (selected == null) {
-            ScreenHeader3D("الأذكار", "حصن المسلم — اختر تصنيفاً")
+        if (selected == null && showAdhkarSettings) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF1C3468), Color(0xFF0D1D40))))
+                        .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .clickable { showAdhkarSettings = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    ChevronIcon(pointsRight = true, modifier = Modifier.size(24.dp))
+                }
+                Spacer(modifier = Modifier.width(11.dp))
+                Column {
+                    Text("إعدادات الأذكار", fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                    Text("التذكيرات الخاصة بصفحة الأذكار", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
+                }
+            }
+            Spacer(modifier = Modifier.height(13.dp))
+            Card3D {
+                ToggleRow3D(
+                    title = "تذكير أذكار الصباح والمساء",
+                    subtitle = "الصباح ٦:٠٠ ص · المساء ٥:٣٠ م",
+                    checked = state.settings.adhkarReminderEnabled,
+                    onCheckedChange = onSetReminder
+                )
+            }
+        } else if (selected == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    ScreenHeader3D("الأذكار", "حصن المسلم — اختر تصنيفاً")
+                }
+                // Far left in RTL (end of the row): adhkar page settings.
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))))
+                        .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
+                        .clickable { showAdhkarSettings = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(24.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             val cats = AdhkarData.categories + favCategory
             cats.chunked(2).forEach { rowCats ->
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -906,6 +958,10 @@ fun AdhkarScreen(
                             contentPadding = 10.dp,
                             onClick = { directReader = false; selectedId = cat.id }
                         ) {
+                          Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                          ) {
                             MedallionIcon(
                                 when (cat.id) {
                                     "morning" -> DrawnKind.SUN
@@ -917,27 +973,22 @@ fun AdhkarScreen(
                                 size = 38.dp, iconSize = 26.dp
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(cat.title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
-                            Text(cat.subtitle, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
+                            Text(cat.title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary, textAlign = TextAlign.Center)
+                            Text(cat.subtitle, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary, textAlign = TextAlign.Center)
                             Text(
                                 if (doneToday) "✓ أتممتها اليوم" else "${cat.items.size} ذكرًا",
                                 color = SalawatiColors.Gold,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                textAlign = TextAlign.Center
                             )
+                          }
                         }
                     }
                     if (rowCats.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
                 Spacer(modifier = Modifier.height(9.dp))
-            }
-            Card3D {
-                ToggleRow3D(
-                    title = "تذكير أذكار الصباح والمساء",
-                    subtitle = "الصباح ٦:٠٠ ص · المساء ٥:٣٠ م",
-                    checked = state.settings.adhkarReminderEnabled,
-                    onCheckedChange = onSetReminder
-                )
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
