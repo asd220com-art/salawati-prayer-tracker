@@ -134,11 +134,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
         val nowComplete = countDone(_state.value.data[dateKey]) == 5
         if (!wasComplete && nowComplete) {
-            showToast("ما شاء الله! أتممت صلوات اليوم كاملة (+25 نقطة)")
+            showToast("ما شاء الله! أتممت صلوات اليوم كاملة (+25 XP)")
         } else if (status == PrayerStatus.JAMAA) {
-            showToast("+20 نقطة — تقبّل الله صلاتك في جماعة")
+            showToast("+20 XP — تقبّل الله صلاتك في جماعة")
         } else if (status == PrayerStatus.ALONE) {
-            showToast("+10 نقاط — تقبّل الله صلاتك")
+            showToast("+10 XP — تقبّل الله صلاتك")
         }
     }
 
@@ -168,7 +168,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         persist()
         if (added) {
-            showToast("+5 نقاط — ${sunnahPrayer.label} ${sunnahPrayer.prayer.arabicName}")
+            showToast("+5 XP — ${sunnahPrayer.label} ${sunnahPrayer.prayer.arabicName}")
         }
     }
 
@@ -211,6 +211,32 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         persist()
     }
 
+    /**
+     * Awards bonus XP once per grant key (persisted), so resetting or
+     * re-reading the same dhikr on the same day cannot farm points.
+     * Returns the XP granted (0 when already granted).
+     */
+    private fun grantBonusXp(key: String, amount: Int): Int {
+        if (_state.value.settings.xpGrantKeys.contains(key)) return 0
+        _state.update { st ->
+            st.copy(
+                settings = st.settings.copy(
+                    bonusXp = st.settings.bonusXp + amount,
+                    xpGrantKeys = st.settings.xpGrantKeys + key
+                )
+            )
+        }
+        persist()
+        return amount
+    }
+
+    /** +10 XP for finishing one dhikr card, once per day/category/item. */
+    fun awardDhikrXp(categoryId: String, itemId: String) {
+        val today = _state.value.todayKey
+        val granted = grantBonusXp("dhikr:$today:$categoryId:$itemId", 10)
+        if (granted > 0) showToast("+10 XP — بارك الله فيك")
+    }
+
     fun completeAdhkar(categoryId: String) {
         val today = _state.value.todayKey
         if (_state.value.adhkarDone[today]?.contains(categoryId) == true) return
@@ -222,7 +248,11 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             st.copy(adhkarDone = all)
         }
         persist()
-        showToast("بارك الله فيك، أتممت الأذكار")
+        val granted = grantBonusXp("adhkar-category:$today:$categoryId", 25)
+        showToast(
+            if (granted > 0) "بارك الله فيك، أتممت الأذكار (+25 XP)"
+            else "بارك الله فيك، أتممت الأذكار"
+        )
     }
 
     fun toggleFavoriteAdhkar(itemId: String) {
@@ -572,7 +602,9 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                 adhkarDone = emptyMap(),
                 settings = it.settings.copy(
                     qadaDone = emptyMap(),
-                    qadaLog = emptyList()
+                    qadaLog = emptyList(),
+                    bonusXp = 0,
+                    xpGrantKeys = emptySet()
                 )
             )
         }
@@ -790,9 +822,15 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         fun computeRewards(
             data: Map<String, Map<String, String>>,
             sunnah: Map<String, Set<String>>,
-            todayKey: String
+            todayKey: String,
+            bonusXp: Int = 0
         ): RewardsInfo {
-            var xp = 0
+            // Prayer/sunnah XP is derived from the records themselves, so
+            // each prayer earns once per day: changing its status only
+            // reflects the new status, clearing removes it, and re-marking
+            // can never double-count. Adhkar XP arrives via [bonusXp],
+            // granted once per persisted grant key.
+            var xp = bonusXp.coerceAtLeast(0)
             var totalLogged = 0
             var totalJamaa = 0
             var fullDays = 0

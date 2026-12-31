@@ -23,6 +23,8 @@ fun SalawatiBackground(
     theme: BackgroundTheme,
     accentColor: Color,
     modifier: Modifier = Modifier,
+    /** Ornament visibility 0..100 from settings; 50 keeps the old look. */
+    patternPercent: Int = 50,
     content: @Composable BoxScope.() -> Unit
 ) {
     val bgBrush = remember(theme) {
@@ -41,7 +43,7 @@ fun SalawatiBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        accentColor.copy(alpha = 0.14f),
+                        accentColor.copy(alpha = 0.14f * (patternPercent.coerceIn(0, 100) / 50f).coerceAtMost(1.6f)),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.08f),
@@ -52,12 +54,28 @@ fun SalawatiBackground(
             )
         }
 
-        if (theme.hasIslamicPattern) {
-            IslamicPatternOverlay(modifier = Modifier.fillMaxSize())
+        // Ornament color follows the theme, tinted toward the accent the
+        // user picked, so decorated backgrounds match the app color.
+        val ornament = Color(theme.patternColorHex)
+        val ornamentColor = Color(
+            red = ornament.red * 0.55f + accentColor.red * 0.45f,
+            green = ornament.green * 0.55f + accentColor.green * 0.45f,
+            blue = ornament.blue * 0.55f + accentColor.blue * 0.45f
+        )
+        if (theme.hasIslamicPattern && patternPercent > 0) {
+            IslamicPatternOverlay(
+                modifier = Modifier.fillMaxSize(),
+                color = ornamentColor,
+                alphaScale = patternPercent.coerceIn(0, 100) / 50f
+            )
         }
 
-        if (theme.hasStars) {
-            StarfieldOverlay(modifier = Modifier.fillMaxSize())
+        if (theme.hasStars && patternPercent > 0) {
+            StarfieldOverlay(
+                modifier = Modifier.fillMaxSize(),
+                color = ornamentColor,
+                alphaScale = patternPercent.coerceIn(0, 100) / 50f
+            )
         }
 
         content()
@@ -65,12 +83,16 @@ fun SalawatiBackground(
 }
 
 @Composable
-fun IslamicPatternOverlay(modifier: Modifier = Modifier) {
+fun IslamicPatternOverlay(
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xFFF5D67B),
+    alphaScale: Float = 1f
+) {
     Canvas(modifier = modifier) {
         val spacing = 110f
         val outerR = 38f
         val innerR = 24f
-        val strokeColor = Color(0xFFF5D67B).copy(alpha = 0.055f)
+        val strokeColor = color.copy(alpha = (0.055f * alphaScale).coerceIn(0f, 0.30f))
         val cols = (size.width / spacing).toInt() + 2
         val rows = (size.height / spacing).toInt() + 2
 
@@ -100,7 +122,11 @@ fun IslamicPatternOverlay(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun StarfieldOverlay(modifier: Modifier = Modifier) {
+fun StarfieldOverlay(
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xFFE6D3A3),
+    alphaScale: Float = 1f
+) {
     val stars = remember {
         List(55) { i ->
             val fx = ((i * 73 + 19) % 100) / 100f
@@ -113,7 +139,7 @@ fun StarfieldOverlay(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         stars.forEach { (fx, fy, meta) ->
             drawCircle(
-                color = Color(0xFFE6D3A3).copy(alpha = meta.second),
+                color = color.copy(alpha = (meta.second * alphaScale).coerceIn(0f, 0.9f)),
                 radius = meta.first,
                 center = Offset(size.width * fx, size.height * fy)
             )

@@ -152,8 +152,8 @@ fun HomeScreen(
     val streak = remember(state.data, state.todayKey) {
         PrayerViewModel.prayedStreak(state.data, state.todayKey)
     }
-    val rewards = remember(state.data, state.sunnah, state.todayKey) {
-        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey)
+    val rewards = remember(state.data, state.sunnah, state.todayKey, state.settings.bonusXp) {
+        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey, state.settings.bonusXp)
     }
     val times = remember(state.todayKey, state.settings) {
         PrayerTimes.forDate(state.todayKey, state.settings)
@@ -874,6 +874,7 @@ fun AdhkarScreen(
     onCompleteCategory: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onIncrementDhikr: (String) -> Unit,
+    onDhikrCompleted: (String, String) -> Unit = { _, _ -> },
     onSetReminder: (Boolean) -> Unit,
     onSetReminderTimes: (String, String) -> Unit = { _, _ -> },
     onBackFromReader: (() -> Unit)? = null
@@ -1058,6 +1059,7 @@ fun AdhkarScreen(
                     alreadyDone = state.adhkarDone[state.todayKey]?.contains(selected.id) == true,
                     onToggleFavorite = onToggleFavorite,
                     onIncrementDhikr = onIncrementDhikr,
+                    onDhikrCompleted = { itemId -> onDhikrCompleted(selected.id, itemId) },
                     onComplete = { onCompleteCategory(selected.id) },
                     modifier = Modifier.weight(1f)
                 )
@@ -1172,6 +1174,7 @@ private fun AdhkarReader(
     alreadyDone: Boolean,
     onToggleFavorite: (String) -> Unit,
     onIncrementDhikr: (String) -> Unit,
+    onDhikrCompleted: (String) -> Unit = {},
     onComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1182,10 +1185,17 @@ private fun AdhkarReader(
         }
     }
     var completed by remember(category.id) { mutableStateOf(alreadyDone) }
+    var showCompletionDialog by remember(category.id) { mutableStateOf(false) }
     // Progress counts each dhikr card as ONE, however many repetitions it
     // has: a 100x dhikr finished adds 1, so progress is items done / items.
     val total = category.items.size.coerceAtLeast(1)
     val doneCount = category.items.count { (remaining[it.id] ?: it.repeat) <= 0 }
+
+    fun resetAll() {
+        category.items.forEach { remaining[it.id] = it.repeat }
+        completed = false
+        showCompletionDialog = false
+    }
 
     Column(modifier = modifier) {
         // Pinned, compact progress card; the dhikr cards scroll under it.
@@ -1226,101 +1236,308 @@ private fun AdhkarReader(
         ) {
             category.items.forEach { item ->
                 val left = remaining[item.id] ?: item.repeat
+                val doneReps = (item.repeat - left).coerceAtLeast(0)
                 val finished = left <= 0
-                Card3D(
-                    modifier = Modifier.padding(bottom = 11.dp),
-                    glow = if (finished) SalawatiColors.GoldDeep else SalawatiColors.GlowBlue,
-                    onClick = {
-                        if (left > 0) {
-                            remaining[item.id] = left - 1
-                            item.formulaId?.let { onIncrementDhikr(it) }
-                            vibrate(context, if (left - 1 == 0) 90 else 18)
-                            if (category.items.all { (remaining[it.id] ?: it.repeat) <= 0 }) {
-                                completed = true
-                                onComplete()
+                // Wide card in the spirit of the reference: category chip,
+                // dhikr text filling the card width, virtue note, then a
+                // big count circle beside a progress bar with done/left.
+                // The favorite heart sits at the card's bottom-left corner,
+                // outside the text, and never counts a repetition.
+                Box(modifier = Modifier.padding(bottom = 11.dp)) {
+                    Card3D(
+                        glow = if (finished) Color(0xFF0E7A4D) else SalawatiColors.GlowBlue,
+                        corner = 22.dp,
+                        contentPadding = 15.dp,
+                        onClick = {
+                            if (left > 0) {
+                                remaining[item.id] = left - 1
+                                item.formulaId?.let { onIncrementDhikr(it) }
+                                vibrate(context, if (left - 1 == 0) 90 else 18)
+                                if (left - 1 == 0) {
+                                    onDhikrCompleted(item.id)
+                                }
+                                if (category.items.all { (remaining[it.id] ?: it.repeat) <= 0 }) {
+                                    completed = true
+                                    showCompletionDialog = true
+                                    onComplete()
+                                }
                             }
                         }
-                    }
-                ) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Spacer(modifier = Modifier.width(38.dp))
-                        Text(
-                            item.text,
-                            modifier = Modifier.weight(1f),
-                            color = if (finished) SalawatiColors.TextSecondary else SalawatiColors.TextPrimary,
-                            fontSize = 19.sp,
-                            lineHeight = 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.07f))
-                                .clickable { onToggleFavorite(item.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (favorites.contains(item.id)) {
-                                DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(24.dp))
-                            } else {
-                                Text("♡", fontSize = 21.sp, color = SalawatiColors.TextSecondary)
-                            }
-                        }
-                    }
-                    if (item.note.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            item.note,
-                            modifier = Modifier.fillMaxWidth(),
-                            color = SalawatiColors.TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(9.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            if (finished) "✓ تم" else "اضغط للعدّ",
-                            color = SalawatiColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (finished) Brush.verticalGradient(
-                                        listOf(Color(0xFFFFEEB0), SalawatiColors.GoldDeep)
-                                    ) else Brush.verticalGradient(
-                                        listOf(Color(0xFF1E3870), Color(0xFF0D1E42))
-                                    )
-                                )
-                                .border(
-                                    1.dp,
-                                    if (finished) Color(0xFFFFE9A8) else Color(0xFF3D5A94),
-                                    RoundedCornerShape(999.dp)
-                                )
-                                .padding(horizontal = 15.dp, vertical = 6.dp)
+                                .background(Color.White.copy(alpha = 0.07f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                if (finished) "✓" else "باقي $left",
-                                fontWeight = FontWeight.Black,
-                                color = if (finished) Color(0xFF2A1E03) else SalawatiColors.Gold
+                                category.title,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = SalawatiColors.TextSecondary
                             )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            item.text,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = if (finished) SalawatiColors.TextSecondary else SalawatiColors.TextPrimary,
+                            fontSize = 21.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        if (item.note.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(7.dp))
+                            Text(
+                                item.note,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = SalawatiColors.TextSecondary.copy(alpha = 0.85f),
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(13.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Big count circle: repetitions done + «عدّ»,
+                            // turning into a glowing green check at the end.
+                            Box(
+                                modifier = Modifier
+                                    .size(74.dp)
+                                    .shadow(
+                                        if (finished) 18.dp else 8.dp,
+                                        CircleShape,
+                                        ambientColor = if (finished) Color(0xFF19D98A) else SalawatiColors.GoldDeep,
+                                        spotColor = if (finished) Color(0xFF19D98A) else SalawatiColors.GoldDeep
+                                    )
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (finished) {
+                                            Brush.radialGradient(
+                                                listOf(Color(0xFF2BE8A0), Color(0xFF0E9E66), Color(0xFF067A4B))
+                                            )
+                                        } else {
+                                            Brush.radialGradient(
+                                                listOf(Color(0xFF8A7A4A), Color(0xFF5E5232), Color(0xFF3A331F))
+                                            )
+                                        }
+                                    )
+                                    .border(
+                                        1.5.dp,
+                                        if (finished) Color(0xFF8FF5C6) else SalawatiColors.Gold.copy(alpha = 0.65f),
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (finished) {
+                                    Text(
+                                        "✓",
+                                        fontSize = 36.sp,
+                                        lineHeight = 40.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            "$doneReps",
+                                            fontSize = 24.sp,
+                                            lineHeight = 27.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = Color(0xFFFFE9A8)
+                                        )
+                                        Text(
+                                            "عدّ",
+                                            fontSize = 12.sp,
+                                            lineHeight = 15.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFFFFE9A8).copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(13.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                // Per-dhikr progress bar: green when complete.
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(11.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.Black.copy(alpha = 0.42f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(
+                                                if (item.repeat > 0) {
+                                                    doneReps.toFloat() / item.repeat
+                                                } else 1f
+                                            )
+                                            .height(11.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (finished) {
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color(0xFF0E9E66), Color(0xFF2BE8A0))
+                                                    )
+                                                } else {
+                                                    Brush.horizontalGradient(
+                                                        listOf(SalawatiColors.GlowBlue, SalawatiColors.Gold)
+                                                    )
+                                                }
+                                            )
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "من ${item.repeat}",
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SalawatiColors.TextSecondary
+                                    )
+                                    Text(
+                                        if (finished) "✨ اكتمل ✓" else "تم $doneReps · المتبقي $left",
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (finished) Color(0xFF2BE8A0) else SalawatiColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                        // Room for the heart at the bottom-left corner.
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomLeft)
+                            .padding(start = 10.dp, bottom = 8.dp)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .clickable { onToggleFavorite(item.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (favorites.contains(item.id)) {
+                            DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(24.dp))
+                        } else {
+                            Text("♡", fontSize = 21.sp, color = SalawatiColors.TextSecondary)
                         }
                     }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showCompletionDialog) {
+        AlertDialog(
+            onDismissRequest = { showCompletionDialog = false },
+            containerColor = Color(0xFF0B1E47),
+            title = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .shadow(16.dp, CircleShape, ambientColor = SalawatiColors.GoldDeep, spotColor = SalawatiColors.GoldDeep)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(Color(0xFF3A331F), Color(0xFF1A2440))
+                                )
+                            )
+                            .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("🌿", fontSize = 34.sp)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        "ما شاء الله!",
+                        fontSize = 26.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        "أتممتَ ${category.title}",
+                        fontSize = 17.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.Gold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        "تقبّل الله منك وجعلك من الذاكرين الذاكرات",
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                            )
+                        )
+                        .clickable { resetAll() }
+                        .padding(horizontal = 20.dp, vertical = 11.dp)
+                ) {
+                    Text(
+                        "تصفير الأذكار",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color(0xFF2A1E03)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCompletionDialog = false }) {
+                    Text(
+                        "إغلاق",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                }
+            }
+        )
     }
 }
 

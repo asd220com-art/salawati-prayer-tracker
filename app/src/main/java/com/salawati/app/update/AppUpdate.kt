@@ -60,9 +60,12 @@ object AppUpdate {
     const val WHATS_NEW_TITLE = "ما الجديد في زاد؟"
 
     const val WHATS_NEW_TEXT =
-        "• صفحة الأذكار اتظبطت: العنوان والكلام اللي تحته مش راكبين على بعض، وكلمة «الأذكار» وأيقونة الترس ثابتين فوق وانت بتنزل في التصنيفات.\n" +
-            "• من إعدادات الأذكار تقدر تدوس على تذكير الصباح والمساء وتختار وقت كل واحد لوحده.\n" +
-            "• جوه أي ذكر، مربع «تقدمك» ثابت فوق واصغر، ونص الذكر في النص، وكل ذكر بيتحسب برقم واحد في التقدم مهما كان عدد تكراره."
+        "• التحديث بقى يوصلك بإشعار وانت بره البرنامج، والتحميل بيكمل في الخلفية لو طلعت منه، ولما يخلص يظهر إشعار «تم تحميل التحديث» بزر تثبيت، والإشعارات بتختفي بعد التثبيت.\n" +
+            "• بطاقات الأذكار بشكل جديد: نص الذكر مالي المربع، شريط تقدم وعدّاد دائري، ولما تخلص الذكر العداد يبقى علامة صح خضراء منورة، والقلب بقى تحت على الشمال.\n" +
+            "• لما تخلص تصنيف أذكار تظهر رسالة «ما شاء الله» وزر تصفير الأذكار يبدأ من الأول.\n" +
+            "• نقاط XP: كل ذكر تخلصه +10 وإتمام التصنيف +25، والصلاة جماعة +20 وبمفردك +10.\n" +
+            "• دوس على أي صلاة في الرئيسية أو خانة الصلاة هيفتح اختيار جماعة/بمفردك/فائتة.\n" +
+            "• في الإعدادات شريط تحت الخلفية يتحكم في ظهور الزخرفة، وخلفيات مزخرفة جديدة بألوان مختلفة، ومربعات إعدادات أصغر."
 
     fun currentVersion(context: Context): String {
         return try {
@@ -380,6 +383,7 @@ object UpdateCenter {
     var error by androidx.compose.runtime.mutableStateOf<String?>(null)
         private set
     private var dismissedVersion: String = ""
+    private var currentAppContext: Context? = null
 
     private val scope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()
@@ -387,6 +391,7 @@ object UpdateCenter {
 
     /** Automatic check on app open, throttled to once per 30 minutes. */
     fun checkOnOpen(context: Context) {
+        currentAppContext = context.applicationContext
         val prefs = context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
         val last = prefs.getLong("last_update_check", 0L)
         if (System.currentTimeMillis() - last < 30 * 60 * 1000L) return
@@ -395,6 +400,7 @@ object UpdateCenter {
     }
 
     fun checkManual(context: Context, onMessage: (String) -> Unit) {
+        currentAppContext = context.applicationContext
         val ready = downloadedFile
         if (ready != null) {
             install(context)
@@ -439,7 +445,13 @@ object UpdateCenter {
         }
     }
 
-    /** Download with real progress in the top banner, then install. */
+    /**
+     * Download via the foreground service, so it keeps going with a
+     * progress notification after the user leaves the app; the banner
+     * mirrors the same progress while the app is open. On completion the
+     * service posts «تم تحميل التحديث» and, if the app is in front, the
+     * installer opens right away.
+     */
     fun downloadAndInstall(context: Context, onMessage: (String) -> Unit) {
         val target = release ?: return
         if (downloading) return
@@ -447,25 +459,37 @@ object UpdateCenter {
         downloading = true
         progress = 0f
         error = null
+        try {
+            UpdateDownloadService.start(appContext, target)
+        } catch (_: Throwable) {
+            downloading = false
+            error = "تعذّر بدء تنزيل التحديث، دوس إعادة المحاولة."
+            onMessage(error!!)
+        }
+    }
+
+    internal fun onDownloadProgress(p: Float) {
+        scope.launch { progress = p }
+    }
+
+    internal fun onDownloadFinished(finished: ReleaseInfo, file: File) {
         scope.launch {
-            try {
-                val file = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    AppUpdate.downloadUpdate(appContext, target) { p ->
-                        scope.launch { progress = p }
-                    }
-                }
-                downloadedFile = file
-                downloading = false
-                install(appContext)
-            } catch (_: StillBuildingException) {
-                downloading = false
-                error = "النسخة الجديدة لسه بتتبني، حاول تاني بعد دقائق."
-                onMessage(error!!)
-            } catch (_: Throwable) {
-                downloading = false
-                error = "تعذّر تنزيل التحديث، تأكد من الإنترنت ودوس إعادة المحاولة."
-                onMessage(error!!)
-            }
+            release = finished
+            downloadedFile = file
+            downloading = false
+            progress = 1f
+            error = null
+            // If the app is in front this opens the installer now; if it
+            // is in the background Android may block the launch and the
+            // «تم تحميل التحديث» notification carries the install action.
+            install(currentAppContext ?: return@launch)
+        }
+    }
+
+    internal fun onDownloadFailed(message: String) {
+        scope.launch {
+            downloading = false
+            error = message
         }
     }
 

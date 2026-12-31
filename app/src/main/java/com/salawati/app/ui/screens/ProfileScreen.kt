@@ -161,8 +161,8 @@ fun ProfileScreen(
     val name = resolvedProfileName(state)
     var nameInput by remember(state.settings.profileName) { mutableStateOf(name) }
     val prof = state.settings.userProfile
-    val rewards = remember(state.data, state.sunnah, state.todayKey) {
-        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey)
+    val rewards = remember(state.data, state.sunnah, state.todayKey, state.settings.bonusXp) {
+        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey, state.settings.bonusXp)
     }
     val streak = remember(state.data, state.todayKey) {
         PrayerViewModel.prayedStreak(state.data, state.todayKey)

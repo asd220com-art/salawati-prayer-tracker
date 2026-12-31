@@ -96,6 +96,8 @@ import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.ui.theme.SalawatiTheme
 import com.salawati.app.update.AppUpdate
 import com.salawati.app.update.UpdateCenter
+import com.salawati.app.update.UpdateNotifier
+import com.salawati.app.update.UpdateScheduler
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -105,6 +107,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ReminderScheduler.scheduleAll(applicationContext)
+        // Background update checks + clear stale update notifications
+        // once the installed version is the newest announced one.
+        UpdateScheduler.schedule(applicationContext)
+        UpdateNotifier.clearIfUpToDate(applicationContext)
         setContent {
             val vm: PrayerViewModel = viewModel()
             vmRef = vm
@@ -128,7 +134,11 @@ class MainActivity : ComponentActivity() {
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalDensity provides scaledDensity
                 ) {
-                    SalawatiBackground(theme = bgTheme, accentColor = accentColor) {
+                    SalawatiBackground(
+                        theme = bgTheme,
+                        accentColor = accentColor,
+                        patternPercent = state.settings.backgroundPatternPercent
+                    ) {
                         if (!state.settings.onboardingDone) {
                             OnboardingScreen(
                                 accentColor = accentColor,
@@ -277,6 +287,7 @@ private fun SalawatiApp(
                         onCompleteCategory = vm::completeAdhkar,
                         onToggleFavorite = vm::toggleFavoriteAdhkar,
                         onIncrementDhikr = { vm.incrementDhikr(it) },
+                        onDhikrCompleted = { catId, itemId -> vm.awardDhikrXp(catId, itemId) },
                         onSetReminder = vm::setAdhkarReminder,
                         onSetReminderTimes = { morning, evening ->
                             vm.updateSettings {
@@ -393,12 +404,18 @@ private fun SalawatiApp(
                             onOpenAdhkar = { categoryId -> push(Dest.Reader(categoryId)) },
                             onOpenProfile = { push(Dest.Sub(SubPage.PROFILE)) },
                             onOpenSettings = { push(Dest.Sub(SubPage.SETTINGS)) },
-                            onTogglePrayer = vm::togglePrayerDoneToday,
+                            onTogglePrayer = { prayer ->
+                                vm.goToToday()
+                                activePrayerSheet = prayer
+                            },
                             onSetSalawat = vm::setSalawatReminder
                         )
                         AppTab.PRAYER -> PrayerTabScreen(
                             state = state,
-                            onTogglePrayer = vm::togglePrayerDoneToday,
+                            onTogglePrayer = { prayer ->
+                                vm.goToToday()
+                                activePrayerSheet = prayer
+                            },
                             onPrayerTap = { prayer ->
                                 vm.goToToday()
                                 activePrayerSheet = prayer
@@ -418,6 +435,7 @@ private fun SalawatiApp(
                             onCompleteCategory = vm::completeAdhkar,
                             onToggleFavorite = vm::toggleFavoriteAdhkar,
                             onIncrementDhikr = { vm.incrementDhikr(it) },
+                        onDhikrCompleted = { catId, itemId -> vm.awardDhikrXp(catId, itemId) },
                             onSetReminder = vm::setAdhkarReminder,
                             onSetReminderTimes = { morning, evening ->
                                 vm.updateSettings {

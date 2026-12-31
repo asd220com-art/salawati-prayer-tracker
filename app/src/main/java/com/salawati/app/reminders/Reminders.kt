@@ -492,6 +492,7 @@ class ReminderReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_TIME_CHANGED -> {
                 ReminderScheduler.scheduleAll(context, settings)
+                com.salawati.app.update.UpdateScheduler.schedule(context)
             }
         }
     }

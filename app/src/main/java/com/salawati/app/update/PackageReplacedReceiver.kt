@@ -13,6 +13,11 @@ import com.salawati.app.MainActivity
 class PackageReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            // The update is installed: its notifications leave the shade.
+            UpdateNotifier.cancelAll(context)
+            context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+                .edit().remove("last_notified_update_code").apply()
+            UpdateScheduler.schedule(context)
             try {
                 val launch = Intent(context, MainActivity::class.java).apply {
                     addFlags(

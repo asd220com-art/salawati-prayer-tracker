@@ -220,8 +220,8 @@ fun StatsV3Screen(
     val completeStreak = remember(state.data, today) {
         PrayerViewModel.prayedStreak(state.data, today)
     }
-    val rewards = remember(state.data, state.sunnah, today) {
-        PrayerViewModel.computeRewards(state.data, state.sunnah, today)
+    val rewards = remember(state.data, state.sunnah, today, state.settings.bonusXp) {
+        PrayerViewModel.computeRewards(state.data, state.sunnah, today, state.settings.bonusXp)
     }
     val qada = remember(state.data, state.settings.qadaDone) {
         PrayerViewModel.computeQada(state.data, state.settings)

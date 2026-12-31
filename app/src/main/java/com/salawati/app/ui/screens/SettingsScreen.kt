@@ -26,6 +26,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,8 +91,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val rewards = remember(state.data, state.sunnah, state.todayKey) {
-        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey)
+    val rewards = remember(state.data, state.sunnah, state.todayKey, state.settings.bonusXp) {
+        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey, state.settings.bonusXp)
     }
     val prof = state.settings.userProfile
     val currentVersion = remember { AppUpdate.currentVersion(context) }
@@ -152,7 +154,7 @@ fun SettingsScreen(
         ) {
             // More: qibla, adhan/reminders hub, Drive backup
             SectionHeading("المزيد")
-            Card3D(onClick = onOpenMore, corner = 18.dp, contentPadding = 11.dp) {
+            Card3D(onClick = onOpenMore, corner = 16.dp, contentPadding = 9.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -181,14 +183,14 @@ fun SettingsScreen(
                 borderAlpha = 0.28f,
                 elevation = 8.dp
             ) {
-                Column(modifier = Modifier.padding(11.dp)) {
+                Column(modifier = Modifier.padding(9.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(40.dp)
                                 .shadow(8.dp, CircleShape, ambientColor = accentColor, spotColor = accentColor)
                                 .clip(CircleShape)
                                 .background(
@@ -280,7 +282,7 @@ fun SettingsScreen(
                 tintColor = SalawatiColors.CardBg,
                 glowColor = accentColor
             ) {
-                Column(modifier = Modifier.padding(11.dp)) {
+                Column(modifier = Modifier.padding(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = AppIcons.Palette,
@@ -306,7 +308,7 @@ fun SettingsScreen(
                             val isSelected = state.settings.accent.equals(hex, ignoreCase = true)
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(34.dp)
                                     .shadow(
                                         elevation = if (isSelected) 10.dp else 2.dp,
                                         shape = CircleShape,
@@ -335,9 +337,9 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(11.dp))
                     HorizontalDivider(color = SalawatiColors.DividerSoft)
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(9.dp))
 
                     Text(
                         text = "الخلفية والزخرفة",
@@ -359,9 +361,69 @@ fun SettingsScreen(
                                 theme = theme,
                                 selected = selected,
                                 accentColor = accentColor,
+                                patternPercent = state.settings.backgroundPatternPercent,
                                 onClick = { onSelectBackground(theme) }
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "ظهور زخرفة الخلفية",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.TextPrimary
+                        )
+                        Text(
+                            text = "${state.settings.backgroundPatternPercent}%",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            color = SalawatiColors.Gold
+                        )
+                    }
+                    var patternDraft by remember(state.settings.backgroundPatternPercent) {
+                        mutableFloatStateOf(state.settings.backgroundPatternPercent.toFloat())
+                    }
+                    Slider(
+                        value = patternDraft,
+                        onValueChange = { patternDraft = it },
+                        onValueChangeFinished = {
+                            onUpdateSettings {
+                                it.copy(
+                                    backgroundPatternPercent =
+                                        patternDraft.toInt().coerceIn(0, 100)
+                                )
+                            }
+                        },
+                        valueRange = 0f..100f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = SalawatiColors.Gold,
+                            activeTrackColor = SalawatiColors.Gold,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "مخفية",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.TextSecondary
+                        )
+                        Text(
+                            "ظاهرة على الآخر",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.TextSecondary
+                        )
                     }
                 }
             }
@@ -371,7 +433,7 @@ fun SettingsScreen(
             // applied globally in MainActivity via LocalDensity, so every
             // screen, dialog and in-app banner scales by the same ratio)
             SectionHeading("حجم خط التطبيق")
-            Card3D(corner = 18.dp, contentPadding = 11.dp) {
+            Card3D(corner = 16.dp, contentPadding = 9.dp) {
                 Text(
                     "يكبر ويصغر نصوص التطبيق كله بنفس النسبة في كل الصفحات.",
                     color = SalawatiColors.TextSecondary,
@@ -424,7 +486,7 @@ fun SettingsScreen(
                 tintColor = SalawatiColors.CardBg,
                 glowColor = Color(0xFF4A8FE0)
             ) {
-                Column(modifier = Modifier.padding(11.dp)) {
+                Column(modifier = Modifier.padding(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = AppIcons.Cloud,
@@ -509,7 +571,7 @@ fun SettingsScreen(
                 tintColor = SalawatiColors.CardBg,
                 glowColor = accentColor
             ) {
-                Column(modifier = Modifier.padding(11.dp)) {
+                Column(modifier = Modifier.padding(9.dp)) {
                     Text(
                         text = "الإصدار الحالي: $currentVersion",
                         fontSize = 13.sp,
@@ -571,7 +633,7 @@ fun SettingsScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .background(SalawatiColors.Missed)
                     .clickable(onClick = onRequestWipe)
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -727,7 +789,7 @@ private fun SettingsActionButton(
             .clip(RoundedCornerShape(14.dp))
             .background(if (enabled) background else background.copy(alpha = 0.4f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 9.dp, horizontal = 8.dp),
+            .padding(vertical = 7.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -745,12 +807,13 @@ private fun BackgroundThemeCard(
     theme: BackgroundTheme,
     selected: Boolean,
     accentColor: Color,
+    patternPercent: Int = 50,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
-            .width(94.dp)
+            .width(86.dp)
             .shadow(
                 elevation = if (selected) 8.dp else 2.dp,
                 shape = shape,
@@ -773,13 +836,27 @@ private fun BackgroundThemeCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(44.dp)
         ) {
-            if (theme.hasIslamicPattern) {
-                IslamicPatternOverlay(modifier = Modifier.fillMaxSize())
+            val ornament = Color(theme.patternColorHex)
+            val ornamentColor = Color(
+                red = ornament.red * 0.55f + accentColor.red * 0.45f,
+                green = ornament.green * 0.55f + accentColor.green * 0.45f,
+                blue = ornament.blue * 0.55f + accentColor.blue * 0.45f
+            )
+            if (theme.hasIslamicPattern && patternPercent > 0) {
+                IslamicPatternOverlay(
+                    modifier = Modifier.fillMaxSize(),
+                    color = ornamentColor,
+                    alphaScale = patternPercent.coerceIn(0, 100) / 50f
+                )
             }
-            if (theme.hasStars) {
-                StarfieldOverlay(modifier = Modifier.fillMaxSize())
+            if (theme.hasStars && patternPercent > 0) {
+                StarfieldOverlay(
+                    modifier = Modifier.fillMaxSize(),
+                    color = ornamentColor,
+                    alphaScale = patternPercent.coerceIn(0, 100) / 50f
+                )
             }
             if (selected) {
                 Box(

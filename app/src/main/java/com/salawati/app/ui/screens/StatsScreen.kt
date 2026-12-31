@@ -74,8 +74,8 @@ fun StatsScreen(
     val qada = remember(state.data, state.settings.qadaDone) {
         PrayerViewModel.computeQada(state.data, state.settings)
     }
-    val rewards = remember(state.data, state.sunnah, state.todayKey) {
-        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey)
+    val rewards = remember(state.data, state.sunnah, state.todayKey, state.settings.bonusXp) {
+        PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey, state.settings.bonusXp)
     }
     val scrollState = rememberScrollState()
 

@@ -53,7 +53,9 @@ enum class BackgroundTheme(
     val topColorHex: Long,
     val bottomColorHex: Long,
     val hasIslamicPattern: Boolean = false,
-    val hasStars: Boolean = false
+    val hasStars: Boolean = false,
+    /** Ornament stroke color; blended with the chosen accent in the UI. */
+    val patternColorHex: Long = 0xFFF5D67B
 ) {
     ISLAMIC_NIGHT(
         id = "islamic_night",
@@ -85,6 +87,34 @@ enum class BackgroundTheme(
         topColorHex = 0xFF081A3E,
         bottomColorHex = 0xFF0E2A5E,
         hasIslamicPattern = true
+    ),
+    EMERALD_ORNAMENT(
+        id = "emerald_ornament",
+        label = "زمردي مزخرف",
+        description = "نقش زمردي على كحلي",
+        topColorHex = 0xFF06231F,
+        bottomColorHex = 0xFF04141F,
+        hasIslamicPattern = true,
+        patternColorHex = 0xFF3ED6A5
+    ),
+    PLUM_ORNAMENT(
+        id = "plum_ornament",
+        label = "عودي مزخرف",
+        description = "نقش وردي هادئ",
+        topColorHex = 0xFF24102E,
+        bottomColorHex = 0xFF0D0718,
+        hasIslamicPattern = true,
+        patternColorHex = 0xFFE58AC2
+    ),
+    TEAL_STARS(
+        id = "teal_stars",
+        label = "فيروزي منقوش",
+        description = "نقش ونجوم فيروزية",
+        topColorHex = 0xFF04222E,
+        bottomColorHex = 0xFF03101E,
+        hasIslamicPattern = true,
+        hasStars = true,
+        patternColorHex = 0xFF4FD8E8
     ),
     AMOLED_DARK(
         id = "amoled_dark",
@@ -179,7 +209,12 @@ data class AppSettings(
     val customReminders: List<CustomReminder> = emptyList(),
     /** App font scale, percent (80–130, step 10). Applied by the theme. */
     val fontScalePercent: Int = 100,
-    val statsNotes: String = ""
+    val statsNotes: String = "",
+    // v4.9 (additive): ornament visibility slider 0..100 (50 = previous look),
+    // bonus XP earned from adhkar, and the grant keys that stop re-farming.
+    val backgroundPatternPercent: Int = 50,
+    val bonusXp: Int = 0,
+    val xpGrantKeys: Set<String> = emptySet()
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 

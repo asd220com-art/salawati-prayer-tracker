@@ -125,6 +125,11 @@ class PrayerStorage(context: Context) {
             st.put("customReminders", customArr)
             st.put("fontScalePercent", p.settings.fontScalePercent)
             st.put("statsNotes", p.settings.statsNotes)
+            st.put("backgroundPatternPercent", p.settings.backgroundPatternPercent)
+            st.put("bonusXp", p.settings.bonusXp)
+            val xpArr = JSONArray()
+            p.settings.xpGrantKeys.forEach { xpArr.put(it) }
+            st.put("xpGrantKeys", xpArr)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -227,7 +232,10 @@ class PrayerStorage(context: Context) {
                         kahfTime = stObj.optString("kahfTime", "09:00").ifBlank { "09:00" },
                         customReminders = parseCustomReminders(stObj.optJSONArray("customReminders")),
                         fontScalePercent = stObj.optInt("fontScalePercent", 100).coerceIn(80, 130),
-                        statsNotes = stObj.optString("statsNotes", "")
+                        statsNotes = stObj.optString("statsNotes", ""),
+                        backgroundPatternPercent = stObj.optInt("backgroundPatternPercent", 50).coerceIn(0, 100),
+                        bonusXp = stObj.optInt("bonusXp", 0).coerceAtLeast(0),
+                        xpGrantKeys = jsonToStringList(stObj.optJSONArray("xpGrantKeys")).toSet()
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))
                     AppPayload(
