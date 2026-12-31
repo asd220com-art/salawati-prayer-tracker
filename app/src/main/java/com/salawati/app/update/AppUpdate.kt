@@ -14,30 +14,51 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipInputStream
 
 data class ReleaseInfo(
     val version: String,
+    val versionCode: Int,
     val notes: String,
     val apkUrl: String,
-    val apkName: String
+    val apkName: String,
+    /** True when apkUrl points to a zip (Actions artifact) holding the APK. */
+    val isZip: Boolean
 )
 
+/** The newest version is announced in the repo but its APK is not built yet. */
+class StillBuildingException : Exception("update still building")
+
 /**
- * Self-update via GitHub Releases of the app repository.
- * The workflow publishes a release tagged v<versionName> with the signed APK
- * on every push to main (when the tag does not exist yet).
+ * Self-update without leaving the app and without a published GitHub Release:
+ *
+ * 1. The newest version is read straight from the public repository
+ *    (version.json on main, cross-checked with app/build.gradle.kts), so the
+ *    check works as soon as a new version is pushed.
+ * 2. The APK itself is the latest GitHub Actions artifact, downloaded
+ *    unauthenticated through nightly.link as a zip, extracted in-app, then
+ *    handed to the system installer. If a GitHub Release with an APK asset
+ *    exists for that version, it is preferred, but never required.
+ *
+ * Android always shows its own install confirmation; it cannot be skipped.
  */
 object AppUpdate {
 
+    private const val REPO = "asd220com-art/salawati-prayer-tracker"
+    private const val VERSION_JSON_URL =
+        "https://raw.githubusercontent.com/$REPO/main/version.json"
+    private const val BUILD_GRADLE_URL =
+        "https://raw.githubusercontent.com/$REPO/main/app/build.gradle.kts"
+    private const val NIGHTLY_ZIP_URL =
+        "https://nightly.link/$REPO/workflows/build-apk.yml/main/Salawati-signed-apk.zip"
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/asd220com-art/salawati-prayer-tracker/releases/latest"
+        "https://api.github.com/repos/$REPO/releases/latest"
 
     const val WHATS_NEW_TITLE = "ما الجديد في زاد؟"
 
     const val WHATS_NEW_TEXT =
-        "• اتصلح انضغاط مربع الصلاة في الرئيسية وشرائح السنن في خانة الصلاة من جذره: الصفوف بقت بارتفاعات مريحة ثابتة عند أي حجم خط، والأسماء والأوقات والسنن ظاهرة كاملة من غير قص.\n" +
-            "• الرئيسية بقت أخف ومتوازنة: مربع التحية والمربعات اللي تحته أصغر، والصفحة كلها مضبوطة على شاشة واحدة.\n" +
-            "• مربعات الأذكار الكلام والأيقونة بقوا في النص بالظبط، وفي أيقونة إعدادات خاصة بصفحة الأذكار فوق على الشمال فيها تذكير أذكار الصباح والمساء."
+        "• التحديث من داخل التطبيق بقى شغال فعلاً: زاد بيتحقق من أحدث نسخة أول ما تفتحه، ولو في نسخة جديدة يظهر شريط فوق تدوس تحميل فينزّلها ويثبّتها من غير ما تخش أي موقع.\n" +
+            "• زر «تحقق من نسخة جديدة» في الإعدادات بيشتغل بنفس الطريقة، ومش هيقولك مفيش نسخة جديدة إلا لو انت فعلاً على أحدث نسخة."
 
     fun currentVersion(context: Context): String {
         return try {
@@ -48,20 +69,79 @@ object AppUpdate {
         }
     }
 
-    /** Blocking network call; invoke from a background dispatcher. */
-    fun fetchLatestRelease(): ReleaseInfo? {
-        val conn = (URL(LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
+    fun currentVersionCode(context: Context): Long {
+        return try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    private fun fetchText(url: String, accept: String? = null): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 15000
-            setRequestProperty("Accept", "application/vnd.github+json")
+            instanceFollowRedirects = true
+            if (accept != null) setRequestProperty("Accept", accept)
             setRequestProperty("User-Agent", "Salawati-Android")
         }
         try {
-            if (conn.responseCode == 404) return null
             if (conn.responseCode !in 200..299) {
                 throw IllegalStateException("HTTP ${conn.responseCode}")
             }
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private data class RemoteVersion(val versionName: String, val versionCode: Int)
+
+    /**
+     * Newest version announced in the repository. Reads version.json and
+     * app/build.gradle.kts and takes the higher versionCode, so a forgotten
+     * version.json bump cannot hide an update. Throws only if both fail.
+     */
+    private fun fetchRemoteVersion(): RemoteVersion {
+        val candidates = mutableListOf<RemoteVersion>()
+        var lastError: Throwable? = null
+        try {
+            val json = JSONObject(fetchText(VERSION_JSON_URL))
+            val code = json.optInt("versionCode", 0)
+            val name = json.optString("versionName", "").trim()
+            if (code > 0 && name.isNotBlank()) candidates += RemoteVersion(name, code)
+        } catch (t: Throwable) {
+            lastError = t
+        }
+        try {
+            val gradle = fetchText(BUILD_GRADLE_URL)
+            val code = Regex("""versionCode\s*=\s*(\d+)""")
+                .find(gradle)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val name = Regex("""versionName\s*=\s*"([^"]+)"""")
+                .find(gradle)?.groupValues?.get(1)?.trim().orEmpty()
+            if (code > 0 && name.isNotBlank()) candidates += RemoteVersion(name, code)
+        } catch (t: Throwable) {
+            lastError = t
+        }
+        if (candidates.isEmpty()) {
+            throw lastError ?: IllegalStateException("no version info")
+        }
+        return candidates.maxWithOrNull(
+            compareBy<RemoteVersion> { it.versionCode }
+                .thenBy { parseVersion(it.versionName).joinToString(".") { p -> "%05d".format(p) } }
+        )!!
+    }
+
+    /** Optional GitHub Release; null when none is published. Never fatal. */
+    private fun fetchLatestReleaseOrNull(): ReleaseInfo? {
+        return try {
+            val body = fetchText(LATEST_RELEASE_URL, "application/vnd.github+json")
             val json = JSONObject(body)
             val tag = json.optString("tag_name", "").trim()
             val version = tag.removePrefix("v").removePrefix("V")
@@ -82,10 +162,36 @@ object AppUpdate {
                 }
             }
             if (apkUrl.isBlank()) return null
-            return ReleaseInfo(version, notes, apkUrl, apkName)
-        } finally {
-            conn.disconnect()
+            ReleaseInfo(version, 0, notes, apkUrl, apkName, isZip = false)
+        } catch (_: Throwable) {
+            null
         }
+    }
+
+    /**
+     * Latest available update info. Blocking network call; invoke from a
+     * background dispatcher. Throws on network failure so callers can show a
+     * retry message instead of a misleading "no new version".
+     */
+    fun fetchLatestUpdate(): ReleaseInfo {
+        val remote = fetchRemoteVersion()
+        val release = fetchLatestReleaseOrNull()
+        if (release != null && !isNewer(remote.versionName, release.version)) {
+            // A published Release carries this version: prefer its direct APK.
+            return release.copy(versionCode = remote.versionCode)
+        }
+        return ReleaseInfo(
+            version = remote.versionName,
+            versionCode = remote.versionCode,
+            notes = if (release != null && release.version == remote.versionName) {
+                release.notes
+            } else {
+                ""
+            },
+            apkUrl = NIGHTLY_ZIP_URL,
+            apkName = "zad-update-${remote.versionName}.zip",
+            isZip = true
+        )
     }
 
     fun isNewer(remoteVersion: String, currentVersion: String): Boolean {
@@ -105,14 +211,18 @@ object AppUpdate {
             part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
         }
 
-    /** Blocking download; invoke from a background dispatcher. */
-    fun downloadApk(
+    /**
+     * Downloads the update (zip artifact or direct APK), extracts the APK
+     * when needed, and verifies it really is a newer build of this app
+     * before returning it. Blocking; invoke from a background dispatcher.
+     */
+    fun downloadUpdate(
         context: Context,
         release: ReleaseInfo,
         onProgress: (Float) -> Unit
     ): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val target = File(dir, release.apkName.ifBlank { "salawati-update.apk" })
+        val downloaded = File(dir, release.apkName.ifBlank { "zad-update.zip" })
         val conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
             readTimeout = 60000
@@ -124,25 +234,69 @@ object AppUpdate {
                 throw IllegalStateException("HTTP ${conn.responseCode}")
             }
             val total = conn.contentLengthLong
-            var downloaded = 0L
+            var done = 0L
             conn.inputStream.use { input ->
-                target.outputStream().use { output ->
+                downloaded.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val read = input.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)
-                        downloaded += read
+                        done += read
                         if (total > 0) {
-                            onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                            onProgress((done.toFloat() / total.toFloat()).coerceIn(0f, 1f))
                         }
                     }
                 }
             }
-            onProgress(1f)
-            return target
         } finally {
             conn.disconnect()
+        }
+
+        val apkFile = if (release.isZip) {
+            extractApkFromZip(downloaded, File(dir, "zad-${release.version}.apk"))
+        } else {
+            downloaded
+        }
+        verifyApk(context, apkFile)
+        onProgress(1f)
+        return apkFile
+    }
+
+    private fun extractApkFromZip(zipFile: File, target: File): File {
+        ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val baseName = entry.name.substringAfterLast('/')
+                if (!entry.isDirectory && baseName.endsWith(".apk", ignoreCase = true)) {
+                    target.outputStream().use { output -> zip.copyTo(output) }
+                    if (target.length() < 1024 * 1024) {
+                        throw IllegalStateException("extracted apk too small")
+                    }
+                    return target
+                }
+                entry = zip.nextEntry
+            }
+        }
+        throw IllegalStateException("no apk inside update zip")
+    }
+
+    private fun verifyApk(context: Context, apkFile: File) {
+        val archive = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            ?: throw IllegalStateException("downloaded file is not an apk")
+        if (archive.packageName != context.packageName) {
+            throw IllegalStateException("downloaded apk is a different app")
+        }
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archive.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            archive.versionCode.toLong()
+        }
+        if (archiveCode <= currentVersionCode(context)) {
+            // Version announced in the repo, but Actions has not finished
+            // building it yet, so the artifact is still the previous build.
+            throw StillBuildingException()
         }
     }
 
@@ -183,11 +337,7 @@ object AppUpdate {
  * Single in-app update flow shared by the automatic check on app open and
  * the manual «تحقق من نسخة جديدة» button. State lives here so the top
  * banner (in the layout flow, pushing content down) shows availability,
- * real download progress, and the install step from anywhere in the app.
- *
- * Note: this checks GitHub Releases. Until the owner pastes the release
- * workflow, no Release exists and the check simply finds nothing.
- * Android always shows its own install confirmation; it cannot be skipped.
+ * real download progress, errors with retry, and the install step.
  */
 object UpdateCenter {
     var release by androidx.compose.runtime.mutableStateOf<ReleaseInfo?>(null)
@@ -202,17 +352,19 @@ object UpdateCenter {
         private set
     var needsInstallPermission by androidx.compose.runtime.mutableStateOf(false)
         private set
+    var error by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
     private var dismissedVersion: String = ""
 
     private val scope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()
     )
 
-    /** Automatic check on app open, throttled to once per 6 hours. */
+    /** Automatic check on app open, throttled to once per 30 minutes. */
     fun checkOnOpen(context: Context) {
         val prefs = context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
         val last = prefs.getLong("last_update_check", 0L)
-        if (System.currentTimeMillis() - last < 6 * 60 * 60 * 1000L) return
+        if (System.currentTimeMillis() - last < 30 * 60 * 1000L) return
         prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
         check(context, manual = false, onMessage = {})
     }
@@ -233,25 +385,28 @@ object UpdateCenter {
         scope.launch {
             try {
                 val found = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    AppUpdate.fetchLatestRelease()
+                    AppUpdate.fetchLatestUpdate()
                 }
-                val current = AppUpdate.currentVersion(appContext)
-                when {
-                    found == null -> if (manual) onMessage("لا توجد إصدارات منشورة بعد.")
-                    AppUpdate.isNewer(found.version, current) -> {
-                        if (manual || found.version != dismissedVersion) {
-                            release = found
-                            downloadedFile = null
-                            needsInstallPermission = false
+                val currentName = AppUpdate.currentVersion(appContext)
+                val currentCode = AppUpdate.currentVersionCode(appContext)
+                val newer = found.versionCode > currentCode ||
+                    (found.versionCode == 0 && AppUpdate.isNewer(found.version, currentName))
+                if (newer) {
+                    if (manual || found.version != dismissedVersion) {
+                        release = found
+                        downloadedFile = null
+                        needsInstallPermission = false
+                        error = null
+                        if (manual) {
+                            onMessage("في نسخة جديدة (${found.version})، دوس تحميل فوق.")
                         }
                     }
-                    else -> if (manual) {
-                        onMessage("أنت على أحدث نسخة ($current). لا يوجد تحديث جديد.")
-                    }
+                } else if (manual) {
+                    onMessage("أنت على أحدث نسخة ($currentName). لا يوجد تحديث جديد.")
                 }
             } catch (_: Throwable) {
                 if (manual) {
-                    onMessage("تعذّر التحقق من التحديث. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.")
+                    onMessage("تعذّر التحقق من التحديث. تأكد من اتصالك بالإنترنت ودوس تحقق مرة أخرى.")
                 }
             } finally {
                 checking = false
@@ -266,19 +421,25 @@ object UpdateCenter {
         val appContext = context.applicationContext
         downloading = true
         progress = 0f
+        error = null
         scope.launch {
             try {
                 val file = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    AppUpdate.downloadApk(appContext, target) { p ->
+                    AppUpdate.downloadUpdate(appContext, target) { p ->
                         scope.launch { progress = p }
                     }
                 }
                 downloadedFile = file
                 downloading = false
                 install(appContext)
+            } catch (_: StillBuildingException) {
+                downloading = false
+                error = "النسخة الجديدة لسه بتتبني، حاول تاني بعد دقائق."
+                onMessage(error!!)
             } catch (_: Throwable) {
                 downloading = false
-                onMessage("تعذّر تنزيل التحديث. حاول مرة أخرى.")
+                error = "تعذّر تنزيل التحديث، تأكد من الإنترنت ودوس إعادة المحاولة."
+                onMessage(error!!)
             }
         }
     }
@@ -310,6 +471,7 @@ object UpdateCenter {
         release = null
         downloadedFile = null
         needsInstallPermission = false
+        error = null
         progress = 0f
     }
 }

@@ -583,6 +583,7 @@ private fun UpdateTopBanner(onMessage: (String) -> Unit) {
                 Text(
                     when {
                         UpdateCenter.downloading -> "جارٍ تحميل النسخة الجديدة…"
+                        UpdateCenter.error != null -> UpdateCenter.error!!
                         UpdateCenter.needsInstallPermission -> "اسمح لزاد بالتثبيت مرة واحدة عشان يكمل التحديث"
                         UpdateCenter.downloadedFile != null -> "التحميل خلص، دوس تثبيت"
                         else -> "دوس تحميل وهيتثبت بعد ما يخلص"
@@ -612,6 +613,7 @@ private fun UpdateTopBanner(onMessage: (String) -> Unit) {
                         UpdateCenter.downloading -> "${(UpdateCenter.progress * 100).toInt()}%"
                         UpdateCenter.needsInstallPermission -> "السماح بالتثبيت"
                         UpdateCenter.downloadedFile != null -> "تثبيت"
+                        UpdateCenter.error != null -> "إعادة المحاولة"
                         else -> "تحميل"
                     },
                     fontSize = 13.sp, maxLines = 1,

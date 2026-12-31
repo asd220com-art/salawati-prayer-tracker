@@ -659,7 +659,7 @@ fun SettingsScreen(
                         scope.launch {
                             try {
                                 val file = withContext(Dispatchers.IO) {
-                                    AppUpdate.downloadApk(context, release) { progress ->
+                                    AppUpdate.downloadUpdate(context, release) { progress ->
                                         scope.launch { downloadProgress = progress }
                                     }
                                 }
