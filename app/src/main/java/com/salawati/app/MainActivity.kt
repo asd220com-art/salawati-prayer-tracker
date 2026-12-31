@@ -78,6 +78,8 @@ import com.salawati.app.ui.components.DrawnKind
 import com.salawati.app.ui.components.SalawatiBackground
 import com.salawati.app.ui.components.ToastBanner
 import com.salawati.app.ui.screens.AdhkarScreen
+import com.salawati.app.ui.screens.AssistantAction
+import com.salawati.app.ui.screens.AssistantScreen
 import com.salawati.app.ui.screens.AppTab
 import com.salawati.app.ui.screens.HomeScreen
 import com.salawati.app.ui.screens.MoreScreen
@@ -185,7 +187,8 @@ private enum class SubPage(val title: String) {
     TRACKER("سجل الأيام"),
     PRAYER_SETTINGS("إعدادات الصلاة"),
     STATS_DETAIL("إحصائيات مفصلة"),
-    QIBLA("اتجاه القبلة")
+    QIBLA("اتجاه القبلة"),
+    ASSISTANT("مساعد زاد")
 }
 
 /** One entry in the real back stack: a bottom-nav tab, a sub page, or an adhkar reader. */
@@ -418,6 +421,28 @@ private fun SalawatiApp(
                         SubPage.QIBLA -> SubPageScaffold(title = SubPage.QIBLA.title, onBack = { goBack() }) {
                             QiblaScreen(state = state)
                         }
+                        SubPage.ASSISTANT -> SubPageScaffold(title = SubPage.ASSISTANT.title, onBack = { goBack() }) {
+                            AssistantScreen(
+                                state = state,
+                                onNavigate = { action ->
+                                    when (action) {
+                                        AssistantAction.HOME -> push(Dest.Tab(AppTab.HOME))
+                                        AssistantAction.PRAYER -> push(Dest.Tab(AppTab.PRAYER))
+                                        AssistantAction.PRAYER_SETTINGS -> push(Dest.Sub(SubPage.PRAYER_SETTINGS))
+                                        AssistantAction.ADHKAR -> push(Dest.Tab(AppTab.ADHKAR))
+                                        AssistantAction.MORNING -> push(Dest.Reader("morning"))
+                                        AssistantAction.EVENING -> push(Dest.Reader("evening"))
+                                        AssistantAction.TASBEEH -> push(Dest.Tab(AppTab.TASBEEH))
+                                        AssistantAction.STATS -> push(Dest.Tab(AppTab.STATS))
+                                        AssistantAction.TRACKER -> push(Dest.Sub(SubPage.TRACKER))
+                                        AssistantAction.QIBLA -> push(Dest.Sub(SubPage.QIBLA))
+                                        AssistantAction.SETTINGS -> push(Dest.Sub(SubPage.SETTINGS))
+                                        AssistantAction.MORE -> push(Dest.Sub(SubPage.MORE))
+                                        AssistantAction.PROFILE -> push(Dest.Sub(SubPage.PROFILE))
+                                    }
+                                }
+                            )
+                        }
                     }
                     is Dest.Tab -> when (dest.tab) {
                         AppTab.HOME -> HomeScreen(
@@ -641,6 +666,36 @@ private fun SalawatiApp(
                     TextButton(onClick = { vm.dismissRestoreOffer() }) { Text("لاحقاً") }
                 }
             )
+        }
+
+        // Floating assistant button: bottom-left, above the bottom nav,
+        // hidden while the assistant itself is open so it never covers
+        // the chat input.
+        if (current != Dest.Sub(SubPage.ASSISTANT)) {
+            val fabShape = RoundedCornerShape(999.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 14.dp, bottom = 96.dp)
+                    .navigationBarsPadding()
+                    .size(60.dp)
+                    .shadow(
+                        14.dp, fabShape,
+                        ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.55f),
+                        spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.65f)
+                    )
+                    .clip(fabShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                        )
+                    )
+                    .border(1.2.dp, Color(0xFFFFE9A8), fabShape)
+                    .clickable { push(Dest.Sub(SubPage.ASSISTANT)) },
+                contentAlignment = Alignment.Center
+            ) {
+                DrawnIcon(DrawnKind.CHAT, modifier = Modifier.size(36.dp))
+            }
         }
 
         ToastBanner(

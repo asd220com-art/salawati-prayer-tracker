@@ -46,7 +46,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 enum class DrawnKind {
-    MOSQUE, BOOK, BEADS, SUN, MOON, CLOCK, TROPHY, COMPASS, BELL, HEART, CHART, GEAR, HOME, CLOUD, SEARCH
+    MOSQUE, BOOK, BEADS, SUN, MOON, CLOCK, TROPHY, COMPASS, BELL, HEART, CHART, GEAR, HOME, CLOUD, SEARCH, CHAT
 }
 
 /** Raised 3D card: navy gradient, top sheen, glowing gold/blue edge, deep shadow. */
@@ -671,6 +671,29 @@ fun DrawnIcon(kind: DrawnKind, modifier: Modifier = Modifier) {
                     strokeWidth = w * 0.13f,
                     cap = StrokeCap.Round
                 )
+            }
+            DrawnKind.CHAT -> {
+                // Speech bubble with a tail and three dots (assistant).
+                val bubble = Path().apply {
+                    moveTo(w * 0.16f, h * 0.14f)
+                    lineTo(w * 0.84f, h * 0.14f)
+                    quadraticBezierTo(w * 0.94f, h * 0.14f, w * 0.94f, h * 0.26f)
+                    lineTo(w * 0.94f, h * 0.58f)
+                    quadraticBezierTo(w * 0.94f, h * 0.7f, w * 0.82f, h * 0.7f)
+                    lineTo(w * 0.42f, h * 0.7f)
+                    lineTo(w * 0.24f, h * 0.92f)
+                    lineTo(w * 0.24f, h * 0.7f)
+                    lineTo(w * 0.18f, h * 0.7f)
+                    quadraticBezierTo(w * 0.06f, h * 0.7f, w * 0.06f, h * 0.58f)
+                    lineTo(w * 0.06f, h * 0.26f)
+                    quadraticBezierTo(w * 0.06f, h * 0.14f, w * 0.16f, h * 0.14f)
+                    close()
+                }
+                drawPath(bubble, teal)
+                drawPath(bubble, gold, style = Stroke(width = w * 0.035f))
+                listOf(0.32f, 0.5f, 0.68f).forEach { x ->
+                    drawCircle(gold, radius = w * 0.055f, center = Offset(w * x, h * 0.42f))
+                }
             }
             DrawnKind.CLOUD -> {
                 drawCircle(cream, w * 0.24f, Offset(w * 0.36f, h * 0.58f))
