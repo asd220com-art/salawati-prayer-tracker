@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.rememberScrollState
@@ -66,6 +67,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -806,6 +808,18 @@ private fun SalawatiApp(
             }
             // Saved place as fractions (0..1) of the draggable range,
             // so it survives reopening and screen-size changes.
+            // A saved fraction is only trusted inside 0..1. Anything
+            // else (NaN, infinite, past either edge — v4.21 could
+            // save a place that rendered off screen, and the icon
+            // then never came back after reopening) is clamped back
+            // inside here, and the corrected place is re-saved below
+            // so the robot is always visible on open. Exactly -1
+            // still means "never dragged" (the default place).
+            fun sanitizeRobotFrac(raw: Float): Float = when {
+                raw == -1f -> -1f
+                raw.isNaN() || raw.isInfinite() -> -1f
+                else -> raw.coerceIn(0f, 1f)
+            }
             var robotXFrac by remember {
                 // v4.21: the old fraction was mirrored by the RTL
                 // offset bug, so migrate it once (1 - old) to keep
@@ -817,17 +831,25 @@ private fun SalawatiApp(
                     val old = robotPrefs.getFloat("robot_x_frac", -1f)
                     if (old >= 0f) (1f - old).coerceIn(0f, 1f) else -1f
                 }
-                mutableFloatStateOf(initial)
+                mutableFloatStateOf(sanitizeRobotFrac(initial))
             }
             var robotYFrac by remember {
-                mutableFloatStateOf(robotPrefs.getFloat("robot_y_frac", -1f))
+                mutableFloatStateOf(
+                    sanitizeRobotFrac(robotPrefs.getFloat("robot_y_frac", -1f))
+                )
             }
             var dragging by remember { mutableStateOf(false) }
             fun saveRobotPlace() {
                 robotPrefs.edit()
-                    .putFloat("robot_x_frac_v2", robotXFrac)
-                    .putFloat("robot_y_frac", robotYFrac)
+                    .putFloat("robot_x_frac_v2", sanitizeRobotFrac(robotXFrac))
+                    .putFloat("robot_y_frac", sanitizeRobotFrac(robotYFrac))
                     .apply()
+            }
+            // Persist the sanitized place once on open, so a place
+            // saved off screen by an older build is corrected for
+            // good instead of being re-read every launch.
+            LaunchedEffect(Unit) {
+                if (robotXFrac >= 0f || robotYFrac >= 0f) saveRobotPlace()
             }
             val robotSizePx = with(density) { 62.dp.toPx() }
             val marginPx = with(density) { 8.dp.toPx() }
@@ -843,33 +865,50 @@ private fun SalawatiApp(
                 with(density) { 104.dp.toPx() }).coerceAtLeast(minYPx)
             // Default place (never dragged): where it always was —
             // the start side above the bottom nav.
-            val robotXPx = if (robotXFrac < 0f) {
+            // Final pixel place is clamped to the bounds no matter
+            // what was saved or dragged, so the icon can never sit
+            // even partly off screen.
+            val robotXPx = (if (robotXFrac < 0f) {
                 // Never dragged: bottom-left, where it always was.
                 minXPx + with(density) { 6.dp.toPx() }
             } else {
                 minXPx + robotXFrac.coerceIn(0f, 1f) * (maxXPx - minXPx)
-            }
-            val robotYPx = if (robotYFrac < 0f) {
+            }).coerceIn(minXPx, maxXPx)
+            val robotYPx = (if (robotYFrac < 0f) {
                 maxYPx
             } else {
                 minYPx + robotYFrac.coerceIn(0f, 1f) * (maxYPx - minYPx)
-            }
-            // v4.21 drag fix: Modifier.offset is layout-direction
-            // aware, so in RTL a positive X offset moved the robot
-            // LEFT while dragAmount.x is physical (positive = right)
-            // — dragging left sent it right and vice versa. Pinning
-            // this subtree to LTR makes offset, drag and the bubble
-            // maths all physical left-to-right, so the robot follows
-            // the finger exactly. The bubble text re-enters RTL.
+            }).coerceIn(minYPx, maxYPx)
+            // v4.22 root-cause fix. v4.21 pinned this subtree to
+            // LTR so Modifier.offset moved physically right, but
+            // the Box itself is placed by the RTL root: its
+            // BiasAlignment(-1, -1) is "start", i.e. the RIGHT edge
+            // in RTL. Right-edge base + a positive physical offset
+            // pushed the robot off the right of the screen as the
+            // fraction grew, and that place was saved — after
+            // reopening, the icon was simply gone. Placement is
+            // now absolute on both axes (AbsoluteAlignment.TopLeft
+            // + absoluteOffset), so robotXPx/robotYPx are physical
+            // pixels from the top-left corner in any layout
+            // direction, exactly matching dragAmount (positive =
+            // right/down). The LTR pin stays for the bubble maths
+            // inside; the bubble text re-enters RTL.
             var bubbleSize by remember { mutableStateOf(IntSize.Zero) }
             val bubbleBelow = robotYPx < with(density) { 170.dp.toPx() }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            // Bubble never wider than the screen minus margins, so
+            // its clamped offset can always keep it fully inside.
+            val bubbleMaxWidth = if (rootSize.width > 0) {
+                with(density) { (rootSize.width.toDp() - 16.dp).coerceAtMost(290.dp) }
+            } else {
+                290.dp
+            }
             Box(
                 modifier = Modifier
-                    .align(BiasAlignment(-1f, -1f))
-                    .offset { IntOffset(robotXPx.toInt(), robotYPx.toInt()) }
+                    .align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset(robotXPx.toInt(), robotYPx.toInt()) }
                     .size(62.dp)
             ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 // Greeting bubble attached to the robot icon in its
                 // current place: above it, or below it near the top,
                 // and shifted so it never leaves the screen sideways.
@@ -928,7 +967,7 @@ private fun SalawatiApp(
                         // into the robot icon.
                         Row(
                             modifier = Modifier
-                                .widthIn(max = 290.dp)
+                                .widthIn(max = bubbleMaxWidth)
                                 .shadow(
                                     12.dp, RoundedCornerShape(999.dp),
                                     ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.5f),
@@ -997,7 +1036,10 @@ private fun SalawatiApp(
                             )
                         )
                         .border(1.4.dp, SalawatiColors.Gold, fabShape)
-                        .pointerInput(rootSize) {
+                        // Keys carry the bounds so the gesture never
+                        // drags with stale min/max after a resize or
+                        // the update banner appearing.
+                        .pointerInput(rootSize, minXPx, maxXPx, minYPx, maxYPx) {
                             detectDragGestures(
                                 onDragStart = {
                                     dragging = true
@@ -1013,7 +1055,14 @@ private fun SalawatiApp(
                                             0f
                                         }
                                     }
-                                    if (robotYFrac < 0f) robotYFrac = 1f
+                                    if (robotYFrac < 0f) {
+                                        robotYFrac = if (maxYPx > minYPx) {
+                                            ((robotYPx - minYPx) / (maxYPx - minYPx))
+                                                .coerceIn(0f, 1f)
+                                        } else {
+                                            1f
+                                        }
+                                    }
                                 },
                                 onDragEnd = {
                                     dragging = false

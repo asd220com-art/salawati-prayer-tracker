@@ -62,9 +62,8 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• مكتبة أصوات مؤذنين: اسمع قبل ما تحمّل، وحمّل اللي يعجبك.\n" +
-            "• صوت الصلاة على النبي ﷺ والإقامة بقوا أصواتك اللي اخترتها.\n" +
-            "• سحب الروبوت اتصلح، وأي وقت في إعدادات الصلاة من نافذة."
+        "• حركة الروبوت اتظبطت مع صباعك، ومش هيطلع برا الشاشة.\n" +
+            "• لو الروبوت اختفى برا الشاشة، هيرجع يظهر جوه على طول."
 
     fun currentVersion(context: Context): String {
         return try {
