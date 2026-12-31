@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -99,6 +101,7 @@ import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
 import com.salawati.app.ui.screens.PrayerTabScreen
 import com.salawati.app.ui.screens.PrayerSettingsScreen
+import com.salawati.app.ui.screens.SalawatSettingsScreen
 import com.salawati.app.ui.screens.ProfileScreen
 import com.salawati.app.ui.screens.PrayersScreen
 import com.salawati.app.ui.screens.QiblaScreen
@@ -201,7 +204,8 @@ private enum class SubPage(val title: String) {
     PRAYER_SETTINGS("إعدادات الصلاة"),
     STATS_DETAIL("إحصائيات مفصلة"),
     QIBLA("اتجاه القبلة"),
-    ASSISTANT("مساعد زاد")
+    ASSISTANT("مساعد زاد"),
+    SALAWAT_SETTINGS("تذكير الصلاة على النبي ﷺ")
 }
 
 /** One entry in the real back stack: a bottom-nav tab, a sub page, or an adhkar reader. */
@@ -366,6 +370,7 @@ private fun SalawatiApp(
                                 onSetSalawat = vm::setSalawatReminder,
                                 onSetAdhkarReminder = vm::setAdhkarReminder,
                                 onSetWeeklySummary = vm::setWeeklySummary,
+                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) },
                                 onBackupToDrive = vm::backupToDrive,
                                 onRestoreFromDrive = {
                                     confirmDialog = ConfirmDialogState(
@@ -417,6 +422,15 @@ private fun SalawatiApp(
                                 onSetAdhan = vm::setAdhanEnabled,
                                 onSetSalawat = vm::setSalawatReminder,
                                 onSetLocation = vm::setLocation,
+                                onShowToast = vm::showToast,
+                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) }
+                            )
+                        }
+                        SubPage.SALAWAT_SETTINGS -> SubPageScaffold(title = SubPage.SALAWAT_SETTINGS.title, onBack = { goBack() }) {
+                            SalawatSettingsScreen(
+                                state = state,
+                                onUpdateSettings = vm::updateSettings,
+                                onSetSalawat = vm::setSalawatReminder,
                                 onShowToast = vm::showToast
                             )
                         }
@@ -482,7 +496,8 @@ private fun SalawatiApp(
                                 vm.goToToday()
                                 activePrayerSheet = prayer
                             },
-                            onSetSalawat = vm::setSalawatReminder
+                            onSetSalawat = vm::setSalawatReminder,
+                            onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) }
                         )
                         AppTab.PRAYER -> PrayerTabScreen(
                             state = state,
@@ -696,61 +711,13 @@ private fun SalawatiApp(
             )
         }
 
-        // Floating assistant button: bottom-left, above the bottom nav,
-        // hidden while the assistant itself is open so it never covers
-        // the chat input.
-        if (current != Dest.Sub(SubPage.ASSISTANT)) {
-            val fabShape = RoundedCornerShape(999.dp)
-            val fabInteraction = remember { MutableInteractionSource() }
-            val fabPressed by fabInteraction.collectIsPressedAsState()
-            val fabScale by animateFloatAsState(
-                targetValue = if (fabPressed) 0.9f else 1f,
-                animationSpec = tween(120),
-                label = "assistantFabScale"
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 14.dp, bottom = 96.dp)
-                    .navigationBarsPadding()
-                    .size(62.dp)
-                    .graphicsLayer {
-                        scaleX = fabScale
-                        scaleY = fabScale
-                    }
-                    .shadow(
-                        14.dp, fabShape,
-                        ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.55f),
-                        spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.65f)
-                    )
-                    .clip(fabShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(Color(0xFF33599F), Color(0xFF0D1E42))
-                        )
-                    )
-                    .border(1.4.dp, SalawatiColors.Gold, fabShape)
-                    .clickable(interactionSource = fabInteraction, indication = null) {
-                        push(Dest.Sub(SubPage.ASSISTANT))
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                // Hollow gold robot: blinks and floats on its own, and
-                // squeezes its eyes shut while pressed.
-                ZadRobotIcon(
-                    modifier = Modifier.size(44.dp),
-                    eyesClosed = fabPressed
-                )
-            }
-        }
-
-        // Assistant welcome (v4.18): on a real app open the robot pops
-        // up above its floating button with «أهلاً بيك» and the time
-        // greeting, then goes away on its own or on tap. Once per
-        // activity (returning from background does not retrigger it),
-        // at most once per 15 minutes across quick reopens, and it
-        // waits for the what's-new / Friday / restore dialogs and
-        // yields to the adhan banner instead of fighting them.
+        // Assistant welcome (v4.19): on a real app open the robot itself
+        // grows and hops and says «أهلاً بيك يا {الاسم}» in a small
+        // speech bubble attached to its icon — no separate square card.
+        // Once per activity (returning from background does not
+        // retrigger it), at most once per 15 minutes across quick
+        // reopens, and it waits for the what's-new / Friday / restore
+        // dialogs and yields to the adhan/iqama banner.
         var welcomeArmed by remember { mutableStateOf(false) }
         var welcomeVisible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
@@ -783,69 +750,137 @@ private fun SalawatiApp(
             welcomeVisible = false
             welcomeArmed = false
         }
-        AnimatedVisibility(
-            visible = welcomeVisible && current != Dest.Sub(SubPage.ASSISTANT),
-            enter = slideInVertically(tween(380)) { it / 2 } + fadeIn(tween(320)) +
-                scaleIn(tween(380), initialScale = 0.9f),
-            exit = slideOutVertically(tween(260)) { it / 2 } + fadeOut(tween(240)),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 14.dp, bottom = 168.dp)
-                .navigationBarsPadding()
-                .widthIn(max = 300.dp)
-        ) {
-            val welcomeShape = RoundedCornerShape(20.dp)
-            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            Row(
+
+        // Floating assistant robot: bottom-left, above the bottom nav,
+        // hidden while the assistant itself is open so it never covers
+        // the chat input. While welcoming, the robot grows and the
+        // greeting bubble sits right on top of its icon with a tail.
+        if (current != Dest.Sub(SubPage.ASSISTANT)) {
+            val fabShape = RoundedCornerShape(999.dp)
+            val fabInteraction = remember { MutableInteractionSource() }
+            val fabPressed by fabInteraction.collectIsPressedAsState()
+            val fabScale by animateFloatAsState(
+                targetValue = when {
+                    fabPressed -> 0.9f
+                    welcomeVisible -> 1.22f
+                    else -> 1f
+                },
+                animationSpec = tween(320),
+                label = "assistantFabScale"
+            )
+            Column(
                 modifier = Modifier
-                    .shadow(
-                        14.dp, welcomeShape,
-                        ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.5f),
-                        spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.6f)
-                    )
-                    .clip(welcomeShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                Color(0xFF1C3468).copy(alpha = 0.97f),
-                                Color(0xFF0D1D40).copy(alpha = 0.98f)
+                    .align(Alignment.BottomStart)
+                    .padding(start = 14.dp, bottom = 96.dp)
+                    .navigationBarsPadding()
+            ) {
+                AnimatedVisibility(
+                    visible = welcomeVisible,
+                    enter = slideInVertically(tween(380)) { it / 2 } + fadeIn(tween(320)) +
+                        scaleIn(tween(380), initialScale = 0.85f),
+                    exit = slideOutVertically(tween(260)) { it / 2 } + fadeOut(tween(240))
+                ) {
+                    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                    Column {
+                        // Speech pill attached to the robot, not a card:
+                        // fully rounded, with a little tail pointing down
+                        // into the robot icon below it.
+                        Row(
+                            modifier = Modifier
+                                .widthIn(max = 290.dp)
+                                .shadow(
+                                    12.dp, RoundedCornerShape(999.dp),
+                                    ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.5f),
+                                    spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.6f)
+                                )
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(0xFF1C3468).copy(alpha = 0.97f),
+                                            Color(0xFF0D1D40).copy(alpha = 0.98f)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    1.2.dp,
+                                    SalawatiColors.Gold.copy(alpha = 0.85f),
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .clickable {
+                                    welcomeVisible = false
+                                    welcomeArmed = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    "أهلاً بيك يا ${resolvedProfileName(state)} 🌿",
+                                    fontSize = 15.5.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = SalawatiColors.Gold
+                                )
+                                Text(
+                                    (if (hour in 4..11) "صباح الخير" else "مساء الخير") +
+                                        "، دوس عليّا لو محتاج أي حاجة ✕",
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SalawatiColors.TextPrimary
+                                )
+                            }
+                        }
+                        // Bubble tail into the robot icon.
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 26.dp)
+                                .offset(y = (-5).dp)
+                                .size(13.dp)
+                                .rotate(45f)
+                                .background(Color(0xFF10234C))
+                                .border(
+                                    1.2.dp,
+                                    SalawatiColors.Gold.copy(alpha = 0.85f),
+                                    RoundedCornerShape(2.dp)
+                                )
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .graphicsLayer {
+                            scaleX = fabScale
+                            scaleY = fabScale
+                        }
+                        .shadow(
+                            14.dp, fabShape,
+                            ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.55f),
+                            spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.65f)
+                        )
+                        .clip(fabShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Color(0xFF33599F), Color(0xFF0D1E42))
                             )
                         )
-                    )
-                    .border(1.2.dp, SalawatiColors.Gold.copy(alpha = 0.8f), welcomeShape)
-                    .clickable {
-                        welcomeVisible = false
-                        welcomeArmed = false
-                    }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ZadRobotIcon(modifier = Modifier.size(46.dp))
-                Spacer(modifier = Modifier.width(9.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "أهلاً بيك يا ${resolvedProfileName(state)} 🌿",
-                        fontSize = 15.5.sp,
-                        lineHeight = 21.sp,
-                        fontWeight = FontWeight.Black,
-                        color = SalawatiColors.Gold
-                    )
-                    Text(
-                        (if (hour in 4..11) "صباح الخير" else "مساء الخير") +
-                            "، أنا مساعد زاد. دوس عليّا تحت لو محتاج أي حاجة.",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SalawatiColors.TextPrimary
+                        .border(1.4.dp, SalawatiColors.Gold, fabShape)
+                        .clickable(interactionSource = fabInteraction, indication = null) {
+                            welcomeVisible = false
+                            welcomeArmed = false
+                            push(Dest.Sub(SubPage.ASSISTANT))
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Hollow gold robot: blinks and floats on its own, and
+                    // squeezes its eyes shut while pressed.
+                    ZadRobotIcon(
+                        modifier = Modifier.size(44.dp),
+                        eyesClosed = fabPressed
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    "✕",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Black,
-                    color = SalawatiColors.TextSecondary
-                )
             }
         }
 
@@ -1038,14 +1073,22 @@ private fun AdhanTopBanner(alert: AdhanAlert, onStop: () -> Unit) {
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "حان الآن موعد أذان ${alert.prayerName}",
+                if (alert.isIqama) {
+                    "إقامة صلاة ${alert.prayerName}"
+                } else {
+                    "حان الآن موعد أذان ${alert.prayerName}"
+                },
                 fontSize = 17.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.Black,
                 color = SalawatiColors.TextPrimary
             )
             Text(
-                "حي على الصلاة، حي على الفلاح",
+                if (alert.isIqama) {
+                    "قد قامت الصلاة، قد قامت الصلاة"
+                } else {
+                    "حي على الصلاة، حي على الفلاح"
+                },
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -1067,7 +1110,7 @@ private fun AdhanTopBanner(alert: AdhanAlert, onStop: () -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                "إيقاف الأذان",
+                if (alert.isIqama) "إيقاف الإقامة" else "إيقاف الأذان",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Black,
                 color = Color(0xFF2A1E03)

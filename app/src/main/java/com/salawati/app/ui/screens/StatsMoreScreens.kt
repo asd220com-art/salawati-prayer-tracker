@@ -1496,7 +1496,8 @@ fun MoreScreen(
     onSetAdhkarReminder: (Boolean) -> Unit,
     onSetWeeklySummary: (Boolean) -> Unit,
     onBackupToDrive: () -> Unit,
-    onRestoreFromDrive: () -> Unit
+    onRestoreFromDrive: () -> Unit,
+    onOpenSalawat: () -> Unit = {}
 ) {
     val name = state.settings.userProfile.displayName.trim().ifBlank { "علاء" }
     Column(
@@ -1606,13 +1607,16 @@ fun MoreScreen(
                     fontWeight = FontWeight.ExtraBold,
                     color = SalawatiColors.TextPrimary
                 )
-                listOf(15, 30, 60).forEach { minutes ->
+                listOf(5, 10, 15, 30, 60).forEach { minutes ->
                     Chip3D(
-                        text = "$minutes دقيقة",
+                        text = if (minutes == 60) "ساعة" else "$minutes دقيقة",
                         selected = state.settings.salawatIntervalMin == minutes
                     ) { onSetSalawat(state.settings.salawatEnabled, minutes) }
                 }
             }
+            Spacer(modifier = Modifier.height(6.dp))
+            GoldButton3D(text = "إعدادات صوت تذكير الصلاة على النبي ‹") { onOpenSalawat() }
+            Spacer(modifier = Modifier.height(6.dp))
             ToggleRow3D(
                 title = "الملخص الأسبوعي",
                 subtitle = "إشعار كل جمعة الصبح 9",

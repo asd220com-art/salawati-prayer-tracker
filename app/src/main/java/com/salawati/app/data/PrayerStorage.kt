@@ -138,6 +138,12 @@ class PrayerStorage(context: Context) {
             st.put("prePrayerReminderMinutes", p.settings.prePrayerReminderMinutes)
             st.put("adhkarVibrationEnabled", p.settings.adhkarVibrationEnabled)
             st.put("adhkarVibrationStrength", p.settings.adhkarVibrationStrength)
+            st.put("salawatSoundUri", p.settings.salawatSoundUri)
+            st.put("salawatSoundName", p.settings.salawatSoundName)
+            st.put("iqamaEnabled", p.settings.iqamaEnabled)
+            st.put("iqamaDelayMinutes", p.settings.iqamaDelayMinutes)
+            st.put("iqamaSoundUri", p.settings.iqamaSoundUri)
+            st.put("iqamaSoundName", p.settings.iqamaSoundName)
             st.put("bonusXp", p.settings.bonusXp)
             val xpArr = JSONArray()
             p.settings.xpGrantKeys.forEach { xpArr.put(it) }
@@ -255,6 +261,12 @@ class PrayerStorage(context: Context) {
                         adhkarVibrationEnabled = stObj.optBoolean("adhkarVibrationEnabled", true),
                         adhkarVibrationStrength = stObj.optString("adhkarVibrationStrength", "normal")
                             .takeIf { it in setOf("light", "medium", "normal") } ?: "normal",
+                        salawatSoundUri = stObj.optString("salawatSoundUri", ""),
+                        salawatSoundName = stObj.optString("salawatSoundName", ""),
+                        iqamaEnabled = stObj.optBoolean("iqamaEnabled", false),
+                        iqamaDelayMinutes = stObj.optInt("iqamaDelayMinutes", 10).coerceIn(1, 60),
+                        iqamaSoundUri = stObj.optString("iqamaSoundUri", ""),
+                        iqamaSoundName = stObj.optString("iqamaSoundName", ""),
                         bonusXp = stObj.optInt("bonusXp", 0).coerceAtLeast(0),
                         xpGrantKeys = jsonToStringList(stObj.optJSONArray("xpGrantKeys")).toSet()
                     )

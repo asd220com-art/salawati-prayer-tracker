@@ -98,7 +98,8 @@ fun PrayerSettingsScreen(
     onSetAdhan: (Prayer, Boolean) -> Unit,
     onSetSalawat: (Boolean, Int?) -> Unit,
     onSetLocation: (Double, Double, String) -> Unit,
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    onOpenSalawat: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings = state.settings
@@ -154,7 +155,7 @@ fun PrayerSettingsScreen(
 
     /* ---------------- muezzin sound preview ---------------- */
     val previewPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
-    // Which sound is previewing: "general", "fajr", or null.
+    // Which sound is previewing: "general", "fajr", "iqama", or null.
     var previewTarget by remember { mutableStateOf<String?>(null) }
 
     fun stopPreview() {
@@ -170,12 +171,12 @@ fun PrayerSettingsScreen(
         previewTarget = null
     }
 
-    fun startPreview(fajr: Boolean) {
+    fun startPreview(kind: String) {
         stopPreview()
-        val chosen = if (fajr) {
-            settings.fajrAdhanSoundUri.ifBlank { settings.adhanSoundUri }
-        } else {
-            settings.adhanSoundUri
+        val chosen = when (kind) {
+            "fajr" -> settings.fajrAdhanSoundUri.ifBlank { settings.adhanSoundUri }
+            "iqama" -> settings.iqamaSoundUri
+            else -> settings.adhanSoundUri
         }
         val uriString = chosen.ifBlank {
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.toString() ?: ""
@@ -199,7 +200,7 @@ fun PrayerSettingsScreen(
             player.setOnPreparedListener {
                 try {
                     it.start()
-                    previewTarget = if (fajr) "fajr" else "general"
+                    previewTarget = kind
                 } catch (_: Throwable) {
                     stopPreview()
                     onShowToast("تعذّر تشغيل المعاينة")
@@ -228,7 +229,8 @@ fun PrayerSettingsScreen(
         }
     }
 
-    var audioTargetFajr by remember { mutableStateOf(false) }
+    // Which sound the file picker is choosing: "general", "fajr", "iqama".
+    var audioTarget by remember { mutableStateOf("general") }
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -243,14 +245,25 @@ fun PrayerSettingsScreen(
         }
         stopPreview()
         val name = queryDisplayName(context, uri)
-        if (audioTargetFajr) {
-            onUpdateSettings {
-                it.copy(fajrAdhanSoundUri = uri.toString(), fajrAdhanSoundName = name)
+        when (audioTarget) {
+            "fajr" -> {
+                onUpdateSettings {
+                    it.copy(fajrAdhanSoundUri = uri.toString(), fajrAdhanSoundName = name)
+                }
+                onShowToast("تم اختيار صوت أذان الفجر: $name")
             }
-            onShowToast("تم اختيار صوت أذان الفجر: $name")
-        } else {
-            onUpdateSettings { it.copy(adhanSoundUri = uri.toString(), adhanSoundName = name) }
-            onShowToast("تم اختيار صوت المؤذن: $name")
+            "iqama" -> {
+                onUpdateSettings {
+                    it.copy(iqamaSoundUri = uri.toString(), iqamaSoundName = name)
+                }
+                onShowToast("تم اختيار صوت الإقامة: $name")
+            }
+            else -> {
+                onUpdateSettings {
+                    it.copy(adhanSoundUri = uri.toString(), adhanSoundName = name)
+                }
+                onShowToast("تم اختيار صوت المؤذن: $name")
+            }
         }
     }
 
@@ -418,7 +431,7 @@ fun PrayerSettingsScreen(
                     text = if (previewTarget == "general") "⏸ إيقاف المعاينة" else "▶ معاينة",
                     selected = previewTarget == "general"
                 ) {
-                    if (previewTarget == "general") stopPreview() else startPreview(fajr = false)
+                    if (previewTarget == "general") stopPreview() else startPreview("general")
                 }
                 if (settings.adhanSoundUri.isNotBlank()) {
                     Chip3D(text = "↩ رجوع للأذان الافتراضي", selected = false) {
@@ -437,7 +450,7 @@ fun PrayerSettingsScreen(
                 }
             ) {
                 try {
-                    audioTargetFajr = false
+                    audioTarget = "general"
                     audioLauncher.launch(arrayOf("audio/*"))
                 } catch (_: Throwable) {
                     onShowToast("لا يوجد تطبيق لاختيار الملفات على هذا الجهاز")
@@ -564,6 +577,130 @@ fun PrayerSettingsScreen(
             }
         }
 
+
+        /* ---------- iqama ---------- */
+        SectionTitle3D("إقامة الصلاة")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            ToggleRow3D(
+                title = "إقامة الصلاة",
+                subtitle = "تنبيه بصوت الإقامة بعد الأذان بالمدة اللي تختارها، " +
+                    "وبيحترم مفاتيح أذان كل صلاة والأوقات اليدوية",
+                checked = settings.iqamaEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(iqamaEnabled = enabled) }
+                    onShowToast(
+                        if (enabled) {
+                            "هتوصلك إقامة كل صلاة بعد الأذان بـ ${settings.iqamaDelayMinutes} دقيقة"
+                        } else {
+                            "اتقفل تنبيه إقامة الصلاة"
+                        }
+                    )
+                }
+            )
+            if (settings.iqamaEnabled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "وقت الإقامة بعد الأذان بـ:",
+                    color = SalawatiColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(modifier = Modifier.height(7.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 15, 20, 30).forEach { minutes ->
+                        Chip3D(
+                            text = "$minutes دقيقة",
+                            selected = settings.iqamaDelayMinutes == minutes
+                        ) {
+                            onUpdateSettings { it.copy(iqamaDelayMinutes = minutes) }
+                            onShowToast("الإقامة هتكون بعد الأذان بـ $minutes دقيقة")
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MedallionIcon(DrawnKind.MOSQUE, size = 40.dp, iconSize = 28.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (settings.iqamaSoundUri.isBlank()) {
+                                "صوت الإقامة: الافتراضي"
+                            } else {
+                                "صوت الإقامة: " +
+                                    settings.iqamaSoundName.ifBlank { "ملف صوتي من جهازك" }
+                            },
+                            color = SalawatiColors.TextPrimary,
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            if (settings.iqamaSoundUri.isBlank()) {
+                                "صوت منبه الجهاز عند وقت الإقامة، أو اختر صوت إقامة من هاتفك"
+                            } else {
+                                "ملف من هاتفك يُشغَّل عند وقت الإقامة، مع إشعار وزر إيقاف"
+                            },
+                            color = SalawatiColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(7.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip3D(
+                        text = if (previewTarget == "iqama") {
+                            "⏸ إيقاف المعاينة"
+                        } else {
+                            "▶ معاينة"
+                        },
+                        selected = previewTarget == "iqama"
+                    ) {
+                        if (previewTarget == "iqama") {
+                            stopPreview()
+                        } else {
+                            startPreview("iqama")
+                        }
+                    }
+                    if (settings.iqamaSoundUri.isNotBlank()) {
+                        Chip3D(text = "حذف صوت الإقامة", selected = false) {
+                            stopPreview()
+                            onUpdateSettings {
+                                it.copy(iqamaSoundUri = "", iqamaSoundName = "")
+                            }
+                            onShowToast("رجع صوت الإقامة للافتراضي")
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                GoldButton3D(
+                    text = if (settings.iqamaSoundUri.isBlank()) {
+                        "اختيار صوت إقامة من هاتفك"
+                    } else {
+                        "استبدال ملف الإقامة"
+                    }
+                ) {
+                    try {
+                        audioTarget = "iqama"
+                        audioLauncher.launch(arrayOf("audio/*"))
+                    } catch (_: Throwable) {
+                        onShowToast("لا يوجد تطبيق لاختيار الملفات على هذا الجهاز")
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "الصيغ المدعومة: mp3 / m4a / ogg / wav. لو اتحذف الملف من مكانه، " +
+                        "هنرجع تلقائياً لصوت المنبه الافتراضي. وإقامة فات وقتها " +
+                        "مش هتتعلن متأخرة لما تفتح التطبيق.",
+                    color = SalawatiColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
         /* ---------- Fajr-only muezzin sound ---------- */
         SectionTitle3D("صوت أذان الفجر")
         Card3D(corner = 20.dp, contentPadding = 11.dp) {
@@ -601,7 +738,7 @@ fun PrayerSettingsScreen(
                     text = if (previewTarget == "fajr") "⏸ إيقاف المعاينة" else "▶ معاينة",
                     selected = previewTarget == "fajr"
                 ) {
-                    if (previewTarget == "fajr") stopPreview() else startPreview(fajr = true)
+                    if (previewTarget == "fajr") stopPreview() else startPreview("fajr")
                 }
                 if (settings.fajrAdhanSoundUri.isNotBlank()) {
                     Chip3D(text = "حذف صوت الفجر", selected = false) {
@@ -622,7 +759,7 @@ fun PrayerSettingsScreen(
                 }
             ) {
                 try {
-                    audioTargetFajr = true
+                    audioTarget = "fajr"
                     audioLauncher.launch(arrayOf("audio/*"))
                 } catch (_: Throwable) {
                     onShowToast("لا يوجد تطبيق لاختيار الملفات على هذا الجهاز")
@@ -812,13 +949,24 @@ fun PrayerSettingsScreen(
                     color = SalawatiColors.TextPrimary,
                     fontWeight = FontWeight.ExtraBold
                 )
-                listOf(15, 30, 60).forEach { minutes ->
+                listOf(5, 10, 15, 30, 60).forEach { minutes ->
                     Chip3D(
-                        text = "$minutes دقيقة",
+                        text = if (minutes == 60) "ساعة" else "$minutes دقيقة",
                         selected = settings.salawatIntervalMin == minutes
                     ) { onSetSalawat(settings.salawatEnabled, minutes) }
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            GoldButton3D(text = "إعدادات صوت التذكير ووقته ‹") { onOpenSalawat() }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "دوس على الزرار عشان تختار صوت من ملفاتك يشتغل كل وقت معين، " +
+                    "وتختار التكرار كل 5 أو 10 أو 15 أو نص ساعة أو ساعة.",
+                color = SalawatiColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         /* ---------- custom reminders ---------- */
@@ -1237,5 +1385,247 @@ private fun updateLocationFromDevice(
         }
     } catch (_: Throwable) {
         onShowToast("تعذّر قراءة موقع الجهاز")
+    }
+}
+
+/**
+ * «تذكير الصلاة على النبي ﷺ» settings page (v4.19): opened by tapping the
+ * salawat card. Choose a sound file from the device that plays every
+ * chosen interval (5/10/15/30/60 minutes), preview/delete it or fall
+ * back to the spoken TTS reminder, with the master switch and the
+ * existing quiet hours kept as they were.
+ */
+@Composable
+fun SalawatSettingsScreen(
+    state: UiState,
+    onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onSetSalawat: (Boolean, Int?) -> Unit,
+    onShowToast: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val settings = state.settings
+
+    val previewPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
+    var previewing by remember { mutableStateOf(false) }
+
+    fun stopPreview() {
+        try {
+            previewPlayer.value?.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            previewPlayer.value?.release()
+        } catch (_: Throwable) {
+        }
+        previewPlayer.value = null
+        previewing = false
+    }
+
+    fun startPreview() {
+        stopPreview()
+        if (settings.salawatSoundUri.isBlank()) {
+            onShowToast("لسه ما اخترتش صوت، الصوت الحالي هو التذكير الصوتي الافتراضي")
+            return
+        }
+        try {
+            val player = MediaPlayer()
+            previewPlayer.value = player
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            player.setDataSource(context, Uri.parse(settings.salawatSoundUri))
+            player.setOnPreparedListener {
+                try {
+                    it.start()
+                    previewing = true
+                } catch (_: Throwable) {
+                    stopPreview()
+                    onShowToast("تعذّر تشغيل المعاينة")
+                }
+            }
+            player.setOnCompletionListener { stopPreview() }
+            player.setOnErrorListener { _, _, _ ->
+                stopPreview()
+                onShowToast("تعذّر تشغيل هذا الملف، جرّب ملفاً آخر بصيغة mp3 أو m4a")
+                true
+            }
+            player.prepareAsync()
+        } catch (_: Throwable) {
+            stopPreview()
+            onShowToast("تعذّر تشغيل هذا الملف، جرّب ملفاً آخر بصيغة mp3 أو m4a")
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                previewPlayer.value?.release()
+            } catch (_: Throwable) {
+            }
+            previewPlayer.value = null
+        }
+    }
+
+    val audioLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Throwable) {
+        }
+        stopPreview()
+        val name = queryDisplayName(context, uri)
+        onUpdateSettings {
+            it.copy(salawatSoundUri = uri.toString(), salawatSoundName = name)
+        }
+        onShowToast("تم اختيار صوت التذكير: $name")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MedallionIcon(DrawnKind.HEART, size = 44.dp, iconSize = 32.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    ToggleRow3D(
+                        title = "تذكير الصلاة على النبي ﷺ",
+                        subtitle = "يشتغل كل ${settings.salawatIntervalMin} دقيقة، " +
+                            "مع هدوء ليلي من " +
+                            "${displayTime(PrayerTimes.formatHhMm(settings.quietStartHour, 0))} " +
+                            "إلى ${displayTime(PrayerTimes.formatHhMm(settings.quietEndHour, 0))}",
+                        checked = settings.salawatEnabled,
+                        onCheckedChange = { onSetSalawat(it, null) }
+                    )
+                }
+            }
+        }
+
+        SectionTitle3D("وقت تكرار صوت الذكر")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            Text(
+                "الصوت يشتغل بعد كل:",
+                color = SalawatiColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(modifier = Modifier.height(7.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 10, 15, 30, 60).forEach { minutes ->
+                    Chip3D(
+                        text = when (minutes) {
+                            30 -> "نص ساعة"
+                            60 -> "ساعة"
+                            else -> "$minutes دقائق"
+                        },
+                        selected = settings.salawatIntervalMin == minutes
+                    ) {
+                        onSetSalawat(settings.salawatEnabled, minutes)
+                        onShowToast(
+                            if (minutes == 60) {
+                                "هيشتغل صوت الذكر كل ساعة"
+                            } else {
+                                "هيشتغل صوت الذكر كل $minutes دقيقة"
+                            }
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "في ساعات الهدوء الليلي التذكير بيقف، وبيكمل بعدها على طول.",
+                color = SalawatiColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        SectionTitle3D("اختيار صوت التذكير")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MedallionIcon(DrawnKind.BELL, size = 44.dp, iconSize = 32.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (settings.salawatSoundUri.isBlank()) {
+                            "الصوت الحالي: التذكير الصوتي الافتراضي"
+                        } else {
+                            "الصوت الحالي: " +
+                                settings.salawatSoundName.ifBlank { "ملف صوتي من جهازك" }
+                        },
+                        color = SalawatiColors.TextPrimary,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        if (settings.salawatSoundUri.isBlank()) {
+                            "صوت بيقول «اللهم صلِّ وسلم وبارك على نبينا محمد»، " +
+                                "أو اختر صوتاً من ملفاتك يشتغل مكانه"
+                        } else {
+                            "ملف من جهازك يُشغَّل كل وقت التكرار اللي اخترته"
+                        },
+                        color = SalawatiColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip3D(
+                    text = if (previewing) "⏸ إيقاف المعاينة" else "▶ معاينة",
+                    selected = previewing
+                ) {
+                    if (previewing) stopPreview() else startPreview()
+                }
+                if (settings.salawatSoundUri.isNotBlank()) {
+                    Chip3D(text = "حذف الصوت والرجوع للافتراضي", selected = false) {
+                        stopPreview()
+                        onUpdateSettings {
+                            it.copy(salawatSoundUri = "", salawatSoundName = "")
+                        }
+                        onShowToast("رجعنا لصوت التذكير الافتراضي")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            GoldButton3D(
+                text = if (settings.salawatSoundUri.isBlank()) {
+                    "اختيار صوت من الملفات"
+                } else {
+                    "استبدال الملف"
+                }
+            ) {
+                try {
+                    audioLauncher.launch(arrayOf("audio/*"))
+                } catch (_: Throwable) {
+                    onShowToast("لا يوجد تطبيق لاختيار الملفات على هذا الجهاز")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "الصيغ المدعومة: mp3 / m4a / ogg / wav. اختر ملفاً قصيراً واضحاً، " +
+                    "وسيُحفظ اختيارك ويشتغل كل وقت التكرار حتى بعد إعادة تشغيل الجهاز. " +
+                    "لو اتحذف الملف من مكانه، هنرجع تلقائياً لصوت التذكير الافتراضي.",
+                color = SalawatiColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }

@@ -36,6 +36,7 @@ object ReminderScheduler {
     const val ACTION_KAHF = "com.salawati.app.KAHF_REMINDER"
     const val ACTION_CUSTOM = "com.salawati.app.CUSTOM_REMINDER"
     const val ACTION_STOP_ADHAN = "com.salawati.app.STOP_ADHAN"
+    const val ACTION_IQAMA = "com.salawati.app.IQAMA"
     const val EXTRA_PRAYER = "prayer_id"
     const val EXTRA_TRIGGER_AT = "trigger_at"
     const val EXTRA_PRAYER_AT = "prayer_at"
@@ -47,6 +48,7 @@ object ReminderScheduler {
     //   wird 2300/2301, kahf 2400, custom 10000..10999 (derived from id).
     private const val REQ_ADHAN_BASE = 1000
     private const val REQ_PRE_PRAYER_BASE = 1100
+    private const val REQ_IQAMA_BASE = 1200
     private const val REQ_SALAWAT = 2000
     private const val REQ_ADHKAR_MORNING = 2100
     private const val REQ_ADHKAR_EVENING = 2101
@@ -74,6 +76,7 @@ object ReminderScheduler {
         ensureChannels(context)
         scheduleAdhan(context, settings)
         schedulePrePrayer(context, settings)
+        scheduleIqama(context, settings)
         scheduleSalawat(context, settings)
         scheduleAdhkar(context, settings)
         scheduleWird(context, settings)
@@ -192,14 +195,52 @@ object ReminderScheduler {
         }
     }
 
+    /**
+     * «إقامة الصلاة»: one alarm per prayer, [iqamaDelayMinutes] after its
+     * adhan time (manual times win, like the adhan). Respects the iqama
+     * switch, the master prayer-notifications switch and each prayer's
+     * adhan switch. Never armed in the past; the intended trigger rides
+     * in the intent so a deferred delivery is dropped, never burst.
+     */
+    fun scheduleIqama(context: Context, settings: AppSettings) {
+        val now = System.currentTimeMillis()
+        val todayKey = DateUtils.todayKey()
+        val today = PrayerTimes.forDate(todayKey, settings)
+        val tomorrow by lazy {
+            PrayerTimes.forDate(DateUtils.addDaysToKey(todayKey, 1), settings)
+        }
+        val delayMs = settings.iqamaDelayMinutes.coerceIn(1, 60) * 60_000L
+        Prayer.entries.forEachIndexed { idx, prayer ->
+            var prayerAt = today.timeOf(prayer)
+            if (prayerAt + delayMs <= now) prayerAt = tomorrow.timeOf(prayer)
+            val at = prayerAt + delayMs
+            val pending = broadcast(
+                context, ACTION_IQAMA, REQ_IQAMA_BASE + idx,
+                mapOf(EXTRA_PRAYER to prayer.id),
+                triggerAt = at, prayerAt = prayerAt
+            )
+            if (!settings.iqamaEnabled ||
+                !settings.prayerNotificationsEnabled || !settings.adhanOn(prayer.id)
+            ) {
+                alarmManager(context).cancel(pending)
+                return@forEachIndexed
+            }
+            setAlarm(context, at, pending)
+        }
+    }
+
     fun scheduleSalawat(context: Context, settings: AppSettings) {
-        val pending = broadcast(context, ACTION_SALAWAT, REQ_SALAWAT)
         if (!settings.salawatEnabled) {
+            val pending = broadcast(context, ACTION_SALAWAT, REQ_SALAWAT)
             alarmManager(context).cancel(pending)
             return
         }
         val interval = settings.salawatIntervalMin.coerceIn(5, 240) * 60_000L
-        setAlarm(context, System.currentTimeMillis() + interval, pending)
+        val at = System.currentTimeMillis() + interval
+        // Stamp the intended time so a system-deferred delivery can be
+        // recognised and dropped instead of sounding late in a burst.
+        val pending = broadcast(context, ACTION_SALAWAT, REQ_SALAWAT, triggerAt = at)
+        setAlarm(context, at, pending)
     }
 
     fun scheduleAdhkar(context: Context, settings: AppSettings) {
@@ -377,16 +418,30 @@ object ReminderScheduler {
             enableVibration(true)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
+        // Silent high-importance iqama channel, same idea as the adhan
+        // one: heads-up + vibration, sound from AdhanPlayback so the
+        // «إيقاف الإقامة» action really stops it.
+        val iqama = NotificationChannel(
+            CHANNEL_IQAMA, "إقامة الصلاة", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "تنبيه إقامة الصلاة بعد الأذان بالمدة التي تختارها"
+            setSound(null, null)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 500, 250, 500, 250, 800)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
         nm.createNotificationChannel(adhan)
         nm.createNotificationChannel(adhanCustom)
         nm.createNotificationChannel(reminders)
         nm.createNotificationChannel(prePrayer)
+        nm.createNotificationChannel(iqama)
     }
 
     const val CHANNEL_ADHAN = "adhan"
     const val CHANNEL_ADHAN_CUSTOM = "adhan_custom"
     const val CHANNEL_REMINDERS = "reminders"
     const val CHANNEL_PRE_PRAYER = "pre_prayer"
+    const val CHANNEL_IQAMA = "iqama"
 }
 
 class ReminderReceiver : BroadcastReceiver() {
@@ -480,13 +535,79 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 ReminderScheduler.schedulePrePrayer(context, settings)
             }
+            ReminderScheduler.ACTION_IQAMA -> {
+                val prayer = Prayer.fromId(intent.getStringExtra(ReminderScheduler.EXTRA_PRAYER))
+                val intended = intent.getLongExtra(ReminderScheduler.EXTRA_TRIGGER_AT, 0L)
+                val now = System.currentTimeMillis()
+                // Same anti-burst guard as the adhan: an iqama the system
+                // deferred more than two minutes past its moment (e.g.
+                // delivered when the app opens) is dropped silently.
+                val punctual = intended > 0L &&
+                    now >= intended - 60_000L && now <= intended + 2 * 60_000L
+                if (prayer != null && punctual && settings.iqamaEnabled &&
+                    settings.prayerNotificationsEnabled && settings.adhanOn(prayer.id)
+                ) {
+                    val prefs = context.getSharedPreferences(
+                        "zad_adhan_guard", Context.MODE_PRIVATE
+                    )
+                    val key = "iqama_${prayer.id}_${intended / 60_000L}"
+                    if (!prefs.getBoolean(key, false)) {
+                        prefs.edit().putBoolean(key, true).apply()
+                        val soundUri = settings.iqamaSoundUri
+                        val notificationId = 3060 + prayer.ordinal
+                        notifyAdhan(
+                            context, prayer, notificationId, soundUri, isIqama = true
+                        )
+                        val pendingResult = goAsync()
+                        AdhanPlayback.start(
+                            context, prayer, soundUri, notificationId,
+                            volumePercent = settings.adhanVolumePercent,
+                            isIqama = true
+                        )
+                        Thread {
+                            try {
+                                val cap = if (soundUri.isNotBlank()) {
+                                    AdhanPlayback.CUSTOM_CAP_MS
+                                } else {
+                                    AdhanPlayback.DEFAULT_CAP_MS
+                                }
+                                var waited = 0L
+                                while (waited < cap + 5_000L &&
+                                    AdhanPlayback.active.value?.notificationId == notificationId
+                                ) {
+                                    Thread.sleep(500)
+                                    waited += 500
+                                }
+                            } catch (_: Throwable) {
+                            } finally {
+                                try {
+                                    pendingResult.finish()
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        }.start()
+                    }
+                }
+                ReminderScheduler.scheduleIqama(context, settings)
+            }
             ReminderScheduler.ACTION_SALAWAT -> {
-                if (settings.salawatEnabled && !ReminderScheduler.isQuietHour(settings)) {
-                    // Keep the process alive briefly so TTS can initialize and speak.
+                val intended = intent.getLongExtra(ReminderScheduler.EXTRA_TRIGGER_AT, 0L)
+                val now = System.currentTimeMillis()
+                // A delivery deferred well past its moment is dropped
+                // (the next interval is still armed below), so opening
+                // the app never bursts stale salawat sounds. Alarms armed
+                // by older versions carry no stamp and are allowed once.
+                val punctual = intended <= 0L || now <= intended + 2 * 60_000L
+                if (settings.salawatEnabled && punctual &&
+                    !ReminderScheduler.isQuietHour(settings)
+                ) {
+                    // Keep the process alive briefly so the sound/TTS can play.
                     val pendingResult = goAsync()
+                    val keepAliveMs =
+                        if (settings.salawatSoundUri.isNotBlank()) 65_000L else 9_000L
                     Thread {
                         try {
-                            Thread.sleep(9000)
+                            Thread.sleep(keepAliveMs)
                         } catch (_: Throwable) {
                         } finally {
                             try {
@@ -495,7 +616,15 @@ class ReminderReceiver : BroadcastReceiver() {
                             }
                         }
                     }.start()
-                    speakSalawat(context)
+                    if (settings.salawatSoundUri.isNotBlank()) {
+                        // User's own file every interval; if it was moved
+                        // or deleted, fall back to the spoken reminder.
+                        SalawatSoundPlayback.play(context, settings.salawatSoundUri) {
+                            speakSalawat(context)
+                        }
+                    } else {
+                        speakSalawat(context)
+                    }
                     notify(
                         context,
                         id = 3100,
@@ -641,7 +770,8 @@ class ReminderReceiver : BroadcastReceiver() {
         context: Context,
         prayer: Prayer,
         notificationId: Int,
-        soundUri: String
+        soundUri: String,
+        isIqama: Boolean = false
     ) {
         ReminderScheduler.ensureChannels(context)
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -658,15 +788,32 @@ class ReminderReceiver : BroadcastReceiver() {
             context, 1900, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = "حان الآن موعد أذان ${prayer.arabicName}"
-        val text = "حي على الصلاة، حي على الفلاح"
-        val banner = try {
-            AdhanBannerArt.create(prayer.arabicName)
-        } catch (_: Throwable) {
+        val title = if (isIqama) {
+            "إقامة صلاة ${prayer.arabicName}"
+        } else {
+            "حان الآن موعد أذان ${prayer.arabicName}"
+        }
+        val text = if (isIqama) {
+            "قد قامت الصلاة، قد قامت الصلاة"
+        } else {
+            "حي على الصلاة، حي على الفلاح"
+        }
+        val banner = if (isIqama) {
             null
+        } else {
+            try {
+                AdhanBannerArt.create(prayer.arabicName)
+            } catch (_: Throwable) {
+                null
+            }
         }
         val builder = NotificationCompat.Builder(
-            context, ReminderScheduler.CHANNEL_ADHAN_CUSTOM
+            context,
+            if (isIqama) {
+                ReminderScheduler.CHANNEL_IQAMA
+            } else {
+                ReminderScheduler.CHANNEL_ADHAN_CUSTOM
+            }
         )
             .setSmallIcon(R.drawable.ic_stat_adhan)
             .setContentTitle(title)
@@ -691,7 +838,7 @@ class ReminderReceiver : BroadcastReceiver() {
             )
             .addAction(
                 android.R.drawable.ic_media_pause,
-                "إيقاف الأذان",
+                if (isIqama) "إيقاف الإقامة" else "إيقاف الأذان",
                 stopPending
             )
         if (banner != null) {

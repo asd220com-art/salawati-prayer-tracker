@@ -164,7 +164,8 @@ fun HomeScreen(
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onTogglePrayer: (Prayer) -> Unit,
-    onSetSalawat: (Boolean, Int?) -> Unit
+    onSetSalawat: (Boolean, Int?) -> Unit,
+    onOpenSalawat: () -> Unit = {}
 ) {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val isMorning = hour in 4..11
@@ -429,11 +430,17 @@ fun HomeScreen(
             }
         }
 
-        // Salawat reminder
-        Card3D(corner = 20.dp, contentPadding = 8.dp) {
+        // Salawat reminder: tapping the card opens its settings page
+        // (sound file + repeat interval); the switch still toggles here.
+        Card3D(corner = 20.dp, contentPadding = 8.dp, onClick = onOpenSalawat) {
             ToggleRow3D(
-                title = "الصلاة على النبي ﷺ",
-                subtitle = "تذكير صوتي كل ${state.settings.salawatIntervalMin} دقيقة",
+                title = "الصلاة على النبي ﷺ ‹",
+                subtitle = "تذكير صوتي كل ${state.settings.salawatIntervalMin} دقيقة" +
+                    if (state.settings.salawatSoundName.isNotBlank()) {
+                        " · ${state.settings.salawatSoundName}"
+                    } else {
+                        " · دوس لاختيار الصوت والوقت"
+                    },
                 checked = state.settings.salawatEnabled,
                 onCheckedChange = { onSetSalawat(it, null) }
             )

@@ -26,7 +26,9 @@ import kotlinx.coroutines.flow.asStateFlow
 data class AdhanAlert(
     val prayerId: String,
     val prayerName: String,
-    val notificationId: Int
+    val notificationId: Int,
+    /** True when this is the iqama (إقامة) alert, not the adhan itself. */
+    val isIqama: Boolean = false
 )
 
 /**
@@ -63,14 +65,15 @@ object AdhanPlayback {
         prayer: Prayer,
         uriString: String,
         notificationId: Int,
-        volumePercent: Int = 100
+        volumePercent: Int = 100,
+        isIqama: Boolean = false
     ) {
         val appContext = context.applicationContext
         synchronized(lock) {
             stopLocked(appContext, cancelNotification = false)
             generation++
             val gen = generation
-            _active.value = AdhanAlert(prayer.id, prayer.arabicName, notificationId)
+            _active.value = AdhanAlert(prayer.id, prayer.arabicName, notificationId, isIqama)
             val custom = uriString.isNotBlank()
             playLocked(
                 appContext, uriString, custom, gen,
@@ -216,6 +219,86 @@ object AdhanPlayback {
         } else {
             stopLocked(context, cancelNotification = true)
         }
+    }
+}
+
+/**
+ * One-shot player for the user's salawat-reminder sound file. Plays the
+ * file once (capped), and calls [onFallback] if the file is missing or
+ * broken so the caller can speak the TTS reminder instead — the reminder
+ * is never silently lost.
+ */
+object SalawatSoundPlayback {
+    const val CAP_MS = 60_000L
+    private var player: MediaPlayer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var timeout: Runnable? = null
+
+    fun play(context: Context, uriString: String, onFallback: () -> Unit) {
+        val appContext = context.applicationContext
+        stop()
+        val uri = try {
+            Uri.parse(uriString)
+        } catch (_: Throwable) {
+            null
+        }
+        if (uri == null) {
+            onFallback()
+            return
+        }
+        var fellBack = false
+        fun fallbackOnce() {
+            if (!fellBack) {
+                fellBack = true
+                stop()
+                onFallback()
+            }
+        }
+        try {
+            val mp = MediaPlayer()
+            player = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            mp.setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK)
+            mp.isLooping = false
+            mp.setDataSource(appContext, uri)
+            mp.setOnPreparedListener { prepared ->
+                try {
+                    prepared.start()
+                } catch (_: Throwable) {
+                    fallbackOnce()
+                }
+            }
+            mp.setOnCompletionListener { stop() }
+            mp.setOnErrorListener { _, _, _ ->
+                fallbackOnce()
+                true
+            }
+            mp.prepareAsync()
+            val runnable = Runnable { stop() }
+            timeout = runnable
+            handler.postDelayed(runnable, CAP_MS)
+        } catch (_: Throwable) {
+            fallbackOnce()
+        }
+    }
+
+    fun stop() {
+        timeout?.let { handler.removeCallbacks(it) }
+        timeout = null
+        try {
+            player?.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            player?.release()
+        } catch (_: Throwable) {
+        }
+        player = null
     }
 }
 
