@@ -56,6 +56,7 @@ import com.salawati.app.ui.components.IslamicPatternOverlay
 import com.salawati.app.ui.components.PageTitle
 import com.salawati.app.ui.components.SectionHeading
 import com.salawati.app.ui.components.Card3D
+import com.salawati.app.ui.components.ChevronIcon
 import com.salawati.app.ui.components.GoldDivider
 import com.salawati.app.ui.components.StarfieldOverlay
 import com.salawati.app.ui.components.ZadLogo
@@ -165,7 +166,7 @@ fun SettingsScreen(
                             color = SalawatiColors.TextSecondary
                         )
                     }
-                    Text("‹", fontSize = 24.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                    ChevronIcon(pointsRight = false, modifier = Modifier.size(22.dp))
                 }
             }
 

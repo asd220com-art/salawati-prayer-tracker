@@ -57,6 +57,7 @@ import com.salawati.app.prayer.PrayerTimes
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
 import com.salawati.app.ui.components.Card3D
+import com.salawati.app.ui.components.ChevronIcon
 import com.salawati.app.ui.components.Chip3D
 import com.salawati.app.ui.components.DrawnIcon
 import com.salawati.app.ui.components.DrawnKind
@@ -1664,7 +1665,7 @@ private fun MenuRow3D(
                 Text(title, fontSize = 17.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                 Text(subtitle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
             }
-            Text("‹", fontSize = 25.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+            ChevronIcon(pointsRight = false, modifier = Modifier.size(22.dp))
         }
     }
 }

@@ -8,14 +8,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.media.RingtoneManager
-import android.net.Uri
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import com.salawati.app.MainActivity
+import com.salawati.app.R
 import com.salawati.app.data.PrayerStorage
 import com.salawati.app.model.AppSettings
 import com.salawati.app.model.CustomReminder
@@ -35,6 +34,7 @@ object ReminderScheduler {
     const val ACTION_WIRD = "com.salawati.app.WIRD_REMINDER"
     const val ACTION_KAHF = "com.salawati.app.KAHF_REMINDER"
     const val ACTION_CUSTOM = "com.salawati.app.CUSTOM_REMINDER"
+    const val ACTION_STOP_ADHAN = "com.salawati.app.STOP_ADHAN"
     const val EXTRA_PRAYER = "prayer_id"
     const val EXTRA_KIND = "kind"
     const val EXTRA_CUSTOM_ID = "custom_id"
@@ -304,15 +304,19 @@ object ReminderScheduler {
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), null)
             enableVibration(true)
         }
-        // Silent twin of the adhan channel, used when the user's own
-        // muezzin file is played by MediaPlayer (avoids double sound;
-        // channel sound cannot be muted per-notification on API 26+).
+        // Silent high-importance adhan channel: the alert peeks from the
+        // top of the screen (heads-up) with vibration, while the actual
+        // sound (custom muezzin file, Fajr file, or the default alarm
+        // sound) is played by AdhanPlayback so «إيقاف الأذان» can stop it.
+        // A channel sound could neither be stopped nor muted per alert.
         val adhanCustom = NotificationChannel(
-            CHANNEL_ADHAN_CUSTOM, "الأذان — صوت المؤذن", NotificationManager.IMPORTANCE_HIGH
+            CHANNEL_ADHAN_CUSTOM, "الأذان", NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "تنبيه دخول وقت الصلاة بصوت المؤذن الذي اخترته"
+            description = "تنبيه دخول وقت الصلاة مع زر إيقاف الأذان"
             setSound(null, null)
             enableVibration(true)
+            vibrationPattern = longArrayOf(0, 500, 250, 500, 250, 800)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(adhan)
         nm.createNotificationChannel(adhanCustom)
@@ -332,31 +336,46 @@ class ReminderReceiver : BroadcastReceiver() {
             AppSettings()
         }
         when (intent.action) {
+            ReminderScheduler.ACTION_STOP_ADHAN -> {
+                AdhanPlayback.stop(context)
+            }
             ReminderScheduler.ACTION_ADHAN -> {
                 val prayer = Prayer.fromId(intent.getStringExtra(ReminderScheduler.EXTRA_PRAYER))
                 if (prayer != null && settings.prayerNotificationsEnabled &&
                     settings.adhanOn(prayer.id)
                 ) {
-                    val customSound = settings.adhanSoundUri.isNotBlank()
-                    notify(
-                        context,
-                        id = 3000 + prayer.ordinal,
-                        channel = if (customSound) {
-                            ReminderScheduler.CHANNEL_ADHAN_CUSTOM
-                        } else {
-                            ReminderScheduler.CHANNEL_ADHAN
-                        },
-                        title = "حان وقت صلاة ${prayer.arabicName}",
-                        text = "الله أكبر، الله أكبر — حي على الصلاة، حي على الفلاح",
-                        // With a custom muezzin file we play it ourselves
-                        // below, so the notification itself stays silent
-                        // (no double sound); vibration still fires.
-                        alarmSound = !customSound,
-                        vibrate = true
-                    )
-                    if (customSound) {
-                        playAdhanSound(context, settings.adhanSoundUri)
-                    }
+                    // Fajr may carry its own sound file; otherwise the
+                    // general muezzin file, otherwise the default sound.
+                    val soundUri = settings.adhanSoundUriFor(prayer)
+                    val notificationId = 3000 + prayer.ordinal
+                    notifyAdhan(context, prayer, notificationId, soundUri)
+                    // Keep the receiver process alive while the adhan
+                    // sounds (custom file up to its cap, default sound
+                    // looped up to its shorter cap, or until stopped).
+                    val pendingResult = goAsync()
+                    AdhanPlayback.start(context, prayer, soundUri, notificationId)
+                    Thread {
+                        try {
+                            val cap = if (soundUri.isNotBlank()) {
+                                AdhanPlayback.CUSTOM_CAP_MS
+                            } else {
+                                AdhanPlayback.DEFAULT_CAP_MS
+                            }
+                            var waited = 0L
+                            while (waited < cap + 5_000L &&
+                                AdhanPlayback.active.value?.notificationId == notificationId
+                            ) {
+                                Thread.sleep(500)
+                                waited += 500
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            try {
+                                pendingResult.finish()
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }.start()
                 }
                 ReminderScheduler.scheduleAdhan(context, settings)
                 ZadWidgetProvider.refreshAll(context, settings)
@@ -478,98 +497,86 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     /**
-     * Plays the user's muezzin audio file at adhan time. goAsync keeps the
-     * receiver process alive for playback (capped); any failure falls back
-     * to the default alarm ringtone so the adhan is never silent.
+     * Heads-up adhan alert: small banner from the top of the screen while
+     * the user is in another app (no full-screen intent, nothing is
+     * forced open), titled «حان الآن موعد أذان الفجر» with a working
+     * «إيقاف الأذان» action. Expanding it shows the navy/gold banner art.
+     * How long it peeks and whether it peeks at all still depends on the
+     * device/OEM and the user's channel settings.
      */
-    private fun playAdhanSound(context: Context, uriString: String) {
-        val appContext = context.applicationContext
-        val pendingResult = goAsync()
-        var finished = false
-        fun finishOnce() {
-            if (!finished) {
-                finished = true
-                try {
-                    pendingResult.finish()
-                } catch (_: Throwable) {
-                }
-            }
+    private fun notifyAdhan(
+        context: Context,
+        prayer: Prayer,
+        notificationId: Int,
+        soundUri: String
+    ) {
+        ReminderScheduler.ensureChannels(context)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        Thread {
-            var player: MediaPlayer? = null
-            try {
-                player = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    setDataSource(appContext, Uri.parse(uriString))
-                    setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
-                    prepare()
-                }
-                val durationMs = try {
-                    player.duration
-                } catch (_: Throwable) {
-                    -1
-                }
-                player.start()
-                // Wait for completion, but never hold the receiver for
-                // more than ~4 minutes (long adhan recordings).
-                val capMs = 4 * 60_000L
-                val waitMs = if (durationMs > 0) {
-                    minOf(durationMs.toLong() + 1_000L, capMs)
+        val openPending = PendingIntent.getActivity(
+            context, notificationId, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ReminderScheduler.ACTION_STOP_ADHAN
+        }
+        val stopPending = PendingIntent.getBroadcast(
+            context, 1900, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = "حان الآن موعد أذان ${prayer.arabicName}"
+        val text = "حي على الصلاة، حي على الفلاح"
+        val banner = try {
+            AdhanBannerArt.create(prayer.arabicName)
+        } catch (_: Throwable) {
+            null
+        }
+        val builder = NotificationCompat.Builder(
+            context, ReminderScheduler.CHANNEL_ADHAN_CUSTOM
+        )
+            .setSmallIcon(R.drawable.ic_stat_adhan)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSubText("زاد")
+            .setContentIntent(openPending)
+            .setDeleteIntent(stopPending)
+            .setAutoCancel(false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setColor(0xFFD9A93F.toInt())
+            .setVibrate(longArrayOf(0, 500, 250, 500, 250, 800))
+            .setTimeoutAfter(
+                if (soundUri.isNotBlank()) {
+                    AdhanPlayback.CUSTOM_CAP_MS
                 } else {
-                    capMs
+                    AdhanPlayback.DEFAULT_CAP_MS
                 }
-                var waited = 0L
-                while (waited < waitMs) {
-                    val playing = try {
-                        player.isPlaying
-                    } catch (_: Throwable) {
-                        false
-                    }
-                    if (!playing) break
-                    Thread.sleep(500)
-                    waited += 500
-                }
-            } catch (_: Throwable) {
-                // File moved/deleted or unsupported: fall back to the
-                // default alarm sound instead of staying silent.
-                playFallbackAlarm(appContext)
-            } finally {
-                try {
-                    player?.stop()
-                } catch (_: Throwable) {
-                }
-                try {
-                    player?.release()
-                } catch (_: Throwable) {
-                }
-                finishOnce()
-            }
-        }.start()
-    }
-
-    private fun playFallbackAlarm(context: Context) {
+            )
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                "إيقاف الأذان",
+                stopPending
+            )
+        if (banner != null) {
+            builder.setLargeIcon(banner)
+            builder.setStyle(
+                NotificationCompat.BigPictureStyle()
+                    .bigPicture(banner)
+                    .bigLargeIcon(null as android.graphics.Bitmap?)
+                    .setBigContentTitle(title)
+                    .setSummaryText(text)
+            )
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
         try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ?: return
-            val ringtone = RingtoneManager.getRingtone(context, uri) ?: return
-            if (Build.VERSION.SDK_INT >= 28) {
-                ringtone.audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            }
-            ringtone.play()
-            Thread.sleep(15_000)
-            try {
-                ringtone.stop()
-            } catch (_: Throwable) {
-            }
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                as NotificationManager
+            nm.notify(notificationId, builder.build())
         } catch (_: Throwable) {
         }
     }

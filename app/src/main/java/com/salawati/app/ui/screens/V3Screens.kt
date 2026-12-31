@@ -65,6 +65,7 @@ import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
 import com.salawati.app.ui.components.Card3D
 import com.salawati.app.ui.components.CheckCircle3D
+import com.salawati.app.ui.components.ChevronIcon
 import com.salawati.app.ui.components.Chip3D
 import com.salawati.app.ui.components.DrawnIcon
 import com.salawati.app.ui.components.DrawnKind
@@ -444,29 +445,34 @@ fun PrayerTabScreen(
         }
     }
 
+    // One screen, no scrolling: compact header, next-prayer strip, the
+    // five prayers + sunrise sharing the remaining height by weight,
+    // then a compact tracker row. Everything stays reachable.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 15.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ScreenHeader3D("الصلاة", "")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))))
-                    .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
-                    .clickable { onOpenPrayerSettings() },
-                contentAlignment = Alignment.Center
-            ) {
-                DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(25.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "الصلاة",
+                    fontSize = 22.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+                Text(
+                    "${DateUtils.gregText(state.todayKey)} · ${DateUtils.hijriText(state.todayKey)}",
+                    color = Color(0xFFD8C58A),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
             }
             Box(
                 modifier = Modifier
@@ -483,110 +489,145 @@ fun PrayerTabScreen(
                             locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                         }
                     }
-                    .padding(horizontal = 13.dp, vertical = 7.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(
                     "⌖ ${state.settings.locationName}",
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = SalawatiColors.TextPrimary
-                )
-            }
-            }
-        }
-        Text(
-            "${DateUtils.gregText(state.todayKey)} · ${DateUtils.hijriText(state.todayKey)}",
-            color = Color(0xFFD8C58A),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(11.dp))
-
-        Card3D {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    "• الصلاة القادمة •",
-                    color = SalawatiColors.Gold,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 14.sp
-                )
-                Text(
-                    "${next.prayer.arabicName}  ${PrayerTimes.formatTime(next.atMillis)}",
                     color = SalawatiColors.TextPrimary,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Black
-                )
-                ProgressBar3D(progress = progress)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "⌛ ${PrayerTimes.formatCountdown(next.atMillis - now)}",
-                    color = SalawatiColors.Gold,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 16.sp
+                    maxLines = 1
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))))
+                    .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
+                    .clickable { onOpenPrayerSettings() },
+                contentAlignment = Alignment.Center
+            ) {
+                DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(22.dp))
+            }
         }
+        Spacer(modifier = Modifier.height(7.dp))
 
-        // Each prayer card carries its own sunnah chips inside the same box.
-        Spacer(modifier = Modifier.height(11.dp))
-        val daySunnah = state.sunnah[state.todayKey] ?: emptySet()
-        Prayer.entries.forEach { prayer ->
-            PrayerRow3D(
-                name = prayer.arabicName,
-                time = times.timeOf(prayer),
-                kind = prayerKind(prayer),
-                isNext = next.prayer == prayer && !next.isTomorrow,
-                status = PrayerStatus.fromId(state.data[state.todayKey]?.get(prayer.id)),
-                onCheck = { onTogglePrayer(prayer) },
-                onTap = { onPrayerTap(prayer) },
-                sunnahList = SunnahPrayer.forPrayer(prayer),
-                checkedSunnahIds = daySunnah,
-                onToggleSunnah = onToggleSunnah
-            )
-            if (prayer == Prayer.FAJR) {
-                PrayerRow3D(
-                    name = "الشروق",
-                    time = times.sunrise,
-                    kind = DrawnKind.SUN,
-                    isNext = false,
-                    status = null,
-                    onCheck = null,
-                    onTap = {}
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Card3D(onClick = onOpenTracker) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MedallionIcon(DrawnKind.CHART, size = 52.dp, iconSize = 36.dp)
-                Spacer(modifier = Modifier.width(12.dp))
+        Card3D(corner = 20.dp, contentPadding = 10.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("سجل الأيام", fontSize = 18.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                     Text(
-                        "علّم على صلوات أيام سابقة وعدّل حالتك: جماعة، بمفردك، أو فائتة",
+                        "• الصلاة القادمة •",
+                        color = SalawatiColors.Gold,
+                        fontWeight = FontWeight.Black,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SalawatiColors.TextSecondary
+                        lineHeight = 16.sp
+                    )
+                    Text(
+                        "${next.prayer.arabicName}  ${PrayerTimes.formatTime(next.atMillis)}",
+                        color = SalawatiColors.TextPrimary,
+                        fontSize = 25.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1
                     )
                 }
-                Text("‹", fontSize = 24.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "⌛ ${PrayerTimes.formatCountdown(next.atMillis - now)}",
+                        color = SalawatiColors.Gold,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(5.dp))
+                    ProgressBar3D(progress = progress, modifier = Modifier.width(104.dp))
+                }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+
+        Spacer(modifier = Modifier.height(7.dp))
+        val daySunnah = state.sunnah[state.todayKey] ?: emptySet()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Prayer.entries.forEach { prayer ->
+                PrayerRow3D(
+                    name = prayer.arabicName,
+                    time = times.timeOf(prayer),
+                    kind = prayerKind(prayer),
+                    isNext = next.prayer == prayer && !next.isTomorrow,
+                    status = PrayerStatus.fromId(state.data[state.todayKey]?.get(prayer.id)),
+                    onCheck = { onTogglePrayer(prayer) },
+                    onTap = { onPrayerTap(prayer) },
+                    sunnahList = SunnahPrayer.forPrayer(prayer),
+                    checkedSunnahIds = daySunnah,
+                    onToggleSunnah = onToggleSunnah,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+                if (prayer == Prayer.FAJR) {
+                    PrayerRow3D(
+                        name = "الشروق",
+                        time = times.sunrise,
+                        kind = DrawnKind.SUN,
+                        isNext = false,
+                        status = null,
+                        onCheck = null,
+                        onTap = {},
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(0.72f)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(7.dp))
+        Card3D(onClick = onOpenTracker, corner = 18.dp, contentPadding = 9.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MedallionIcon(DrawnKind.CHART, size = 38.dp, iconSize = 27.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "سجل الأيام",
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.TextPrimary
+                    )
+                    Text(
+                        "علّم على أيام سابقة، ودوس على اسم الصلاة لاختيار حالتها",
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary,
+                        maxLines = 1
+                    )
+                }
+                ChevronIcon(pointsRight = false, modifier = Modifier.size(22.dp))
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
-            "المواقيت محسوبة على جهازك بطريقة الهيئة المصرية العامة للمساحة. دوس على اسم الصلاة لاختيار: في جماعة، بمفردك، أو فائتة.",
+            "المواقيت بالهيئة المصرية العامة للمساحة، أو يدوياً من إعدادات الصلاة.",
             color = SalawatiColors.TextSecondary,
-            fontSize = 12.sp,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            maxLines = 1,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -601,79 +642,148 @@ private fun PrayerRow3D(
     onTap: () -> Unit,
     sunnahList: List<SunnahPrayer> = emptyList(),
     checkedSunnahIds: Set<String> = emptySet(),
-    onToggleSunnah: ((SunnahPrayer) -> Unit)? = null
+    onToggleSunnah: ((SunnahPrayer) -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     Card3D(
-        modifier = Modifier.padding(bottom = 10.dp),
+        modifier = modifier,
         glow = if (isNext) SalawatiColors.GoldDeep else SalawatiColors.GlowBlue,
-        corner = 20.dp,
-        contentPadding = 11.dp
+        corner = 18.dp,
+        contentPadding = 8.dp
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundMedallion(kind, size = 52.dp)
-            Spacer(modifier = Modifier.width(11.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RoundMedallion(kind, size = 38.dp)
+            Spacer(modifier = Modifier.width(9.dp))
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .clickable { onTap() }
             ) {
-                Text(name, fontSize = 20.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
-                if (isNext) {
-                    Text("الصلاة القادمة", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = SalawatiColors.Gold)
-                } else if (status != null && status != PrayerStatus.NONE) {
-                    Text(status.cardLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.Gold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.TextPrimary,
+                        maxLines = 1
+                    )
+                    if (isNext) {
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text(
+                            "القادمة",
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SalawatiColors.Gold,
+                            maxLines = 1
+                        )
+                    } else if (status != null && status != PrayerStatus.NONE) {
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text(
+                            status.cardLabel,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SalawatiColors.Gold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (sunnahList.isNotEmpty() && onToggleSunnah != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "السنّة:",
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SalawatiColors.Gold,
+                            maxLines = 1
+                        )
+                        sunnahList.forEach { sunnah ->
+                            val label = when (sunnah) {
+                                SunnahPrayer.DUHA -> "الضحى"
+                                SunnahPrayer.WITR -> "الوتر"
+                                SunnahPrayer.FAJR_SUNNAH -> "سنة الفجر"
+                                else -> sunnah.label
+                            }
+                            CompactSunnahChip(
+                                text = (if (checkedSunnahIds.contains(sunnah.id)) "✓ " else "") + label,
+                                selected = checkedSunnahIds.contains(sunnah.id)
+                            ) { onToggleSunnah(sunnah) }
+                        }
+                    }
                 }
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(13.dp))
+                    .clip(RoundedCornerShape(11.dp))
                     .background(Color.Black.copy(alpha = 0.36f))
-                    .padding(horizontal = 11.dp, vertical = 8.dp)
+                    .padding(horizontal = 9.dp, vertical = 6.dp)
             ) {
                 Text(
                     PrayerTimes.formatTime(time),
                     fontWeight = FontWeight.Black,
-                    fontSize = 16.sp,
-                    color = if (isNext) SalawatiColors.Gold else SalawatiColors.TextPrimary
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    color = if (isNext) SalawatiColors.Gold else SalawatiColors.TextPrimary,
+                    maxLines = 1
                 )
             }
             if (onCheck != null && status != null) {
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 CheckCircle3D(
                     checked = status == PrayerStatus.JAMAA || status == PrayerStatus.ALONE,
-                    size = 38.dp
+                    size = 32.dp
                 ) { onCheck() }
             } else {
-                Spacer(modifier = Modifier.width(48.dp))
+                Spacer(modifier = Modifier.width(40.dp))
             }
         }
-        if (sunnahList.isNotEmpty() && onToggleSunnah != null) {
-            Spacer(modifier = Modifier.height(9.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "السنّة:",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = SalawatiColors.Gold
-                )
-                sunnahList.forEach { sunnah ->
-                    val label = when (sunnah) {
-                        SunnahPrayer.DUHA -> "الضحى"
-                        SunnahPrayer.WITR -> "الوتر"
-                        SunnahPrayer.FAJR_SUNNAH -> "سنة الفجر"
-                        else -> "${sunnah.label} ${sunnah.prayer.arabicName}"
-                    }
-                    Chip3D(
-                        text = (if (checkedSunnahIds.contains(sunnah.id)) "✓ " else "") + label,
-                        selected = checkedSunnahIds.contains(sunnah.id)
-                    ) { onToggleSunnah(sunnah) }
+    }
+}
+
+@Composable
+private fun CompactSunnahChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) {
+                    Brush.verticalGradient(
+                        listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF1E3870), Color(0xFF0D1E42))
+                    )
                 }
-            }
-        }
+            )
+            .border(
+                1.dp,
+                if (selected) Color(0xFFFFE9A8) else Color(0xFF3D5A94),
+                shape
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = if (selected) Color(0xFF2A1E03) else SalawatiColors.TextPrimary,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
     }
 }
 
@@ -813,7 +923,7 @@ fun AdhkarScreen(
                         .clickable { readerBack() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("›", fontSize = 26.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                    ChevronIcon(pointsRight = true, modifier = Modifier.size(24.dp))
                 }
                 Spacer(modifier = Modifier.width(11.dp))
                 Column {

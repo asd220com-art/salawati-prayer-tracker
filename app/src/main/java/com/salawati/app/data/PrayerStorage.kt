@@ -100,6 +100,8 @@ class PrayerStorage(context: Context) {
             st.put("manualTimes", manualObj)
             st.put("adhanSoundUri", p.settings.adhanSoundUri)
             st.put("adhanSoundName", p.settings.adhanSoundName)
+            st.put("fajrAdhanSoundUri", p.settings.fajrAdhanSoundUri)
+            st.put("fajrAdhanSoundName", p.settings.fajrAdhanSoundName)
             st.put("adhkarMorningEnabled", p.settings.adhkarMorningEnabled)
             st.put("adhkarMorningTime", p.settings.adhkarMorningTime)
             st.put("adhkarEveningEnabled", p.settings.adhkarEveningEnabled)
@@ -201,6 +203,8 @@ class PrayerStorage(context: Context) {
                         manualTimes = jsonToStringMap(stObj.optJSONObject("manualTimes")),
                         adhanSoundUri = stObj.optString("adhanSoundUri", ""),
                         adhanSoundName = stObj.optString("adhanSoundName", ""),
+                        fajrAdhanSoundUri = stObj.optString("fajrAdhanSoundUri", ""),
+                        fajrAdhanSoundName = stObj.optString("fajrAdhanSoundName", ""),
                         adhkarMorningEnabled = stObj.optBoolean(
                             "adhkarMorningEnabled",
                             stObj.optBoolean("adhkarReminderEnabled", true)

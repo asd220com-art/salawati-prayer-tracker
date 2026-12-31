@@ -163,6 +163,9 @@ data class AppSettings(
     /** Persisted content:// URI of the user's adhan audio; "" = default. */
     val adhanSoundUri: String = "",
     val adhanSoundName: String = "",
+    /** Optional Fajr-only adhan audio; "" = use [adhanSoundUri]/default. */
+    val fajrAdhanSoundUri: String = "",
+    val fajrAdhanSoundName: String = "",
     val adhkarMorningEnabled: Boolean = true,
     val adhkarMorningTime: String = "06:00",
     val adhkarEveningEnabled: Boolean = true,
@@ -179,6 +182,14 @@ data class AppSettings(
     val statsNotes: String = ""
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
+
+    /** Sound URI for a prayer: Fajr may have its own file, else the general one. */
+    fun adhanSoundUriFor(prayer: Prayer): String =
+        if (prayer == Prayer.FAJR && fajrAdhanSoundUri.isNotBlank()) {
+            fajrAdhanSoundUri
+        } else {
+            adhanSoundUri
+        }
 }
 
 data class AppPayload(

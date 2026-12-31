@@ -1,0 +1,322 @@
+package com.salawati.app.reminders
+
+import android.app.NotificationManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import com.salawati.app.model.Prayer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** The adhan currently sounding; drives the in-app top banner. */
+data class AdhanAlert(
+    val prayerId: String,
+    val prayerName: String,
+    val notificationId: Int
+)
+
+/**
+ * Single owner of adhan audio (custom muezzin file, Fajr-only file, or the
+ * device default alarm sound) so the notification action and the in-app
+ * banner can both really stop it. The notification channel itself is
+ * silent; all sound comes from here, which is what makes «إيقاف الأذان»
+ * work for the default sound too.
+ */
+object AdhanPlayback {
+    /** Custom muezzin files may play up to this long. */
+    const val CUSTOM_CAP_MS = 4 * 60_000L
+
+    /** The looping default alarm sound stops after this long. */
+    const val DEFAULT_CAP_MS = 60_000L
+
+    private val _active = MutableStateFlow<AdhanAlert?>(null)
+    val active: StateFlow<AdhanAlert?> = _active.asStateFlow()
+
+    private val lock = Any()
+    private val handler = Handler(Looper.getMainLooper())
+    private var player: MediaPlayer? = null
+    private var generation = 0
+    private var timeoutRunnable: Runnable? = null
+
+    /**
+     * Starts the adhan for [prayer]. [uriString] is the chosen custom file
+     * ("" = device default alarm sound, looped up to [DEFAULT_CAP_MS]).
+     * Any failure with a custom file falls back to the default sound so
+     * the adhan is never silent.
+     */
+    fun start(context: Context, prayer: Prayer, uriString: String, notificationId: Int) {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            stopLocked(appContext, cancelNotification = false)
+            generation++
+            val gen = generation
+            _active.value = AdhanAlert(prayer.id, prayer.arabicName, notificationId)
+            val custom = uriString.isNotBlank()
+            playLocked(appContext, uriString, custom, gen, allowFallback = custom)
+            val cap = if (custom) CUSTOM_CAP_MS else DEFAULT_CAP_MS
+            val runnable = Runnable { stop(appContext) }
+            timeoutRunnable = runnable
+            handler.postDelayed(runnable, cap)
+        }
+    }
+
+    /** Stops the sound, clears the banner state and cancels the notification. */
+    fun stop(context: Context) {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            generation++
+            stopLocked(appContext, cancelNotification = true)
+        }
+    }
+
+    private fun stopLocked(context: Context, cancelNotification: Boolean) {
+        timeoutRunnable?.let { handler.removeCallbacks(it) }
+        timeoutRunnable = null
+        try {
+            player?.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            player?.release()
+        } catch (_: Throwable) {
+        }
+        player = null
+        val alert = _active.value
+        _active.value = null
+        if (cancelNotification && alert != null) {
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                    as NotificationManager
+                nm.cancel(alert.notificationId)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun playLocked(
+        context: Context,
+        uriString: String,
+        custom: Boolean,
+        gen: Int,
+        allowFallback: Boolean
+    ) {
+        val uri: Uri? = if (custom) {
+            try {
+                Uri.parse(uriString)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }
+        if (uri == null) {
+            if (allowFallback) {
+                playLocked(context, "", custom = false, gen = gen, allowFallback = false)
+            } else {
+                stopLocked(context, cancelNotification = true)
+            }
+            return
+        }
+        try {
+            val mp = MediaPlayer()
+            player = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(
+                        if (custom) {
+                            AudioAttributes.CONTENT_TYPE_MUSIC
+                        } else {
+                            AudioAttributes.CONTENT_TYPE_SONIFICATION
+                        }
+                    )
+                    .build()
+            )
+            mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+            mp.isLooping = !custom
+            mp.setDataSource(context, uri)
+            mp.setOnPreparedListener { prepared ->
+                synchronized(lock) {
+                    if (gen != generation || player !== prepared) return@synchronized
+                    try {
+                        prepared.start()
+                    } catch (_: Throwable) {
+                        onPlaybackErrorLocked(context, gen, allowFallback)
+                    }
+                }
+            }
+            mp.setOnCompletionListener {
+                synchronized(lock) {
+                    if (gen == generation) stopLocked(context, cancelNotification = true)
+                }
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                synchronized(lock) {
+                    if (gen == generation) onPlaybackErrorLocked(context, gen, allowFallback)
+                }
+                true
+            }
+            mp.prepareAsync()
+        } catch (_: Throwable) {
+            onPlaybackErrorLocked(context, gen, allowFallback)
+        }
+    }
+
+    private fun onPlaybackErrorLocked(context: Context, gen: Int, allowFallback: Boolean) {
+        try {
+            player?.release()
+        } catch (_: Throwable) {
+        }
+        player = null
+        if (allowFallback) {
+            // Custom file moved/deleted/unsupported: default sound instead.
+            playLocked(context, "", custom = false, gen = gen, allowFallback = false)
+        } else {
+            stopLocked(context, cancelNotification = true)
+        }
+    }
+}
+
+/**
+ * Draws the navy/gold adhan banner (mosque, crescent, bell) used as the
+ * notification's big picture, in the spirit of the reference artwork.
+ */
+object AdhanBannerArt {
+    fun create(prayerName: String): Bitmap {
+        val w = 1200
+        val h = 560
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(0xFF0A1E4A.toInt(), 0xFF12306E.toInt(), 0xFF050F28.toInt()),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
+
+        val gold = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD9A93F.toInt() }
+        val goldLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF3D98B.toInt() }
+        val cream = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFF6DE.toInt() }
+        val navyCut = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0D2560.toInt() }
+
+        // Gold frame
+        val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 7f
+            color = 0xFFD9A93F.toInt()
+        }
+        canvas.drawRoundRect(RectF(18f, 18f, w - 18f, h - 18f), 70f, 70f, frame)
+
+        // Crescent over the mosque (left side, as in the reference)
+        canvas.drawCircle(300f, 150f, 72f, goldLight)
+        canvas.drawCircle(332f, 128f, 62f, navyCut)
+        canvas.drawCircle(430f, 105f, 7f, cream)
+        canvas.drawCircle(150f, 90f, 5f, cream)
+
+        // Mosque: central dome, side domes, minarets, base
+        fun dome(cx: Float, baseY: Float, r: Float, paint: Paint) {
+            val path = Path().apply {
+                moveTo(cx - r, baseY)
+                cubicTo(cx - r, baseY - r * 0.9f, cx - r * 0.35f, baseY - r * 1.25f, cx, baseY - r * 1.55f)
+                cubicTo(cx + r * 0.35f, baseY - r * 1.25f, cx + r, baseY - r * 0.9f, cx + r, baseY)
+                close()
+            }
+            canvas.drawPath(path, paint)
+            canvas.drawRect(cx - 4f, baseY - r * 1.55f - 34f, cx + 4f, baseY - r * 1.55f, paint)
+            canvas.drawCircle(cx, baseY - r * 1.55f - 42f, 9f, paint)
+        }
+        fun minaret(cx: Float, topY: Float, baseY: Float) {
+            canvas.drawRect(cx - 13f, topY + 55f, cx + 13f, baseY, gold)
+            val cap = Path().apply {
+                moveTo(cx - 24f, topY + 58f)
+                lineTo(cx, topY)
+                lineTo(cx + 24f, topY + 58f)
+                close()
+            }
+            canvas.drawPath(cap, goldLight)
+            canvas.drawRect(cx - 22f, topY + 120f, cx + 22f, topY + 136f, goldLight)
+        }
+        val baseY = 470f
+        minaret(105f, 205f, baseY)
+        minaret(495f, 205f, baseY)
+        dome(300f, baseY, 118f, gold)
+        dome(165f, baseY, 58f, goldLight)
+        dome(435f, baseY, 58f, goldLight)
+        canvas.drawRect(80f, baseY, 520f, baseY + 42f, gold)
+        // Door arch
+        val door = Path().apply {
+            moveTo(268f, baseY + 42f)
+            lineTo(268f, baseY - 55f)
+            cubicTo(268f, baseY - 95f, 332f, baseY - 95f, 332f, baseY - 55f)
+            lineTo(332f, baseY + 42f)
+            close()
+        }
+        canvas.drawPath(door, navyCut)
+
+        // Bell (top corner)
+        canvas.drawCircle(1085f, 105f, 46f, gold)
+        canvas.drawRect(1039f, 105f, 1131f, 140f, gold)
+        canvas.drawCircle(1085f, 158f, 15f, goldLight)
+        val bellArc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 8f
+            strokeCap = Paint.Cap.ROUND
+            color = 0xFFF3D98B.toInt()
+        }
+        canvas.drawArc(RectF(1005f, 45f, 1165f, 185f), -55f, 70f, false, bellArc)
+        canvas.drawArc(RectF(1005f, 45f, 1165f, 185f), 165f, 70f, false, bellArc)
+
+        // Text block (right side)
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF3D98B.toInt()
+            textSize = 74f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFF6DE.toInt()
+            textSize = 118f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFF6DE.toInt()
+            textSize = 56f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("حان الآن موعد", 855f, 150f, titlePaint)
+        canvas.drawText("أذان $prayerName", 855f, 300f, bigPaint)
+        canvas.drawRect(620f, 385f, 790f, 392f, gold)
+        canvas.drawRect(920f, 385f, 1090f, 392f, gold)
+        val diamond = Path().apply {
+            moveTo(855f, 368f)
+            lineTo(878f, 388f)
+            lineTo(855f, 408f)
+            lineTo(832f, 388f)
+            close()
+        }
+        canvas.drawPath(diamond, goldLight)
+        canvas.drawText("حي على الصلاة", 855f, 478f, subPaint)
+
+        return bitmap
+    }
+}

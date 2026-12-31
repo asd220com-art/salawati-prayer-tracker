@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -134,13 +136,14 @@ fun GoldButton3D(
             )
             .border(1.dp, Color(0xFFFFE9A8), shape)
             .clickable { onClick() }
-            .padding(vertical = 13.dp),
+            .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = Color(0xFF2A1E03),
-            fontSize = 17.sp,
+            fontSize = 15.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.Black
         )
     }
@@ -251,14 +254,15 @@ fun ToggleRow3D(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 7.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
                 color = SalawatiColors.TextPrimary,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             if (subtitle.isNotBlank()) {
@@ -314,12 +318,13 @@ fun Chip3D(
                 shape
             )
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
     ) {
         Text(
             text,
             color = if (selected) Color(0xFF2A1E03) else SalawatiColors.TextPrimary,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.ExtraBold
         )
     }
@@ -327,14 +332,48 @@ fun Chip3D(
 
 @Composable
 fun SectionTitle3D(text: String) {
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(11.dp))
     Text(
         text,
         color = SalawatiColors.Gold,
-        fontSize = 17.sp,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.Black
     )
-    Spacer(modifier = Modifier.height(9.dp))
+    Spacer(modifier = Modifier.height(6.dp))
+}
+
+/**
+ * Drawn chevron, optically centred in its box (text glyphs like ›/‹ sit on
+ * the font baseline and look off-centre in the back button).
+ * In RTL the back direction points right; forward points left.
+ */
+@Composable
+fun ChevronIcon(
+    pointsRight: Boolean,
+    modifier: Modifier = Modifier,
+    color: Color = SalawatiColors.Gold
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val tipX = if (pointsRight) w * 0.68f else w * 0.32f
+        val tailX = if (pointsRight) w * 0.34f else w * 0.66f
+        val path = Path().apply {
+            moveTo(tailX, h * 0.22f)
+            lineTo(tipX, h * 0.50f)
+            lineTo(tailX, h * 0.78f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(
+                width = (w * 0.14f).coerceAtLeast(2.2f),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
 }
 
 /** Hand-drawn glowing icons (Canvas), gold/teal gradients. */

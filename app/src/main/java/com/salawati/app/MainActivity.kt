@@ -11,6 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -60,9 +66,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.salawati.app.auth.GoogleAuthManager
 import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.Prayer
+import com.salawati.app.reminders.AdhanAlert
+import com.salawati.app.reminders.AdhanPlayback
 import com.salawati.app.reminders.ReminderScheduler
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.components.ConfirmDialogSheet
+import com.salawati.app.ui.components.ChevronIcon
 import com.salawati.app.ui.components.DrawnIcon
 import com.salawati.app.ui.components.DrawnKind
 import com.salawati.app.ui.components.SalawatiBackground
@@ -176,6 +185,7 @@ private fun SalawatiApp(
 ) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
+    val adhanAlert by AdhanPlayback.active.collectAsState()
 
     // Real back stack: back always returns to the previous page, and the app
     // only exits from the home tab at the bottom of the stack.
@@ -506,6 +516,102 @@ private fun SalawatiApp(
                 .padding(bottom = 86.dp)
                 .navigationBarsPadding()
         )
+
+        // In-app adhan banner: slides from the top while Zad is open,
+        // never covers the whole screen, and its stop button really
+        // stops the sound (custom file, Fajr file, or default).
+        AnimatedVisibility(
+            visible = adhanAlert != null,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            adhanAlert?.let { alert ->
+                AdhanTopBanner(
+                    alert = alert,
+                    onStop = { AdhanPlayback.stop(context) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdhanTopBanner(alert: AdhanAlert, onStop: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                16.dp, shape,
+                ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.55f),
+                spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.65f)
+            )
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF16336E), Color(0xFF0A1E4A), Color(0xFF050F28))
+                )
+            )
+            .border(1.4.dp, SalawatiColors.Gold.copy(alpha = 0.9f), shape)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(
+                    Brush.radialGradient(
+                        listOf(Color(0xFF33599F), Color(0xFF0D1E42))
+                    )
+                )
+                .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.85f), RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            DrawnIcon(DrawnKind.MOSQUE, modifier = Modifier.size(34.dp))
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "حان الآن موعد أذان ${alert.prayerName}",
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Black,
+                color = SalawatiColors.TextPrimary
+            )
+            Text(
+                "حي على الصلاة، حي على الفلاح",
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = SalawatiColors.Gold
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                    )
+                )
+                .border(1.dp, Color(0xFFFFE9A8), RoundedCornerShape(999.dp))
+                .clickable { onStop() }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "إيقاف الأذان",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Black,
+                color = Color(0xFF2A1E03)
+            )
+        }
     }
 }
 
@@ -524,14 +630,14 @@ private fun SubPageScaffold(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFF1C3468), Color(0xFF0D1D40))))
                     .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                     .clickable { onBack() },
                 contentAlignment = Alignment.Center
             ) {
-                Text("›", fontSize = 26.sp, fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                ChevronIcon(pointsRight = true, modifier = Modifier.size(24.dp))
             }
             Spacer(modifier = Modifier.width(11.dp))
             Text(

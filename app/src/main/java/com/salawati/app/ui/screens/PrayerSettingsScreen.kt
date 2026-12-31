@@ -150,7 +150,8 @@ fun PrayerSettingsScreen(
 
     /* ---------------- muezzin sound preview ---------------- */
     val previewPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
-    var previewing by remember { mutableStateOf(false) }
+    // Which sound is previewing: "general", "fajr", or null.
+    var previewTarget by remember { mutableStateOf<String?>(null) }
 
     fun stopPreview() {
         try {
@@ -162,12 +163,17 @@ fun PrayerSettingsScreen(
         } catch (_: Throwable) {
         }
         previewPlayer.value = null
-        previewing = false
+        previewTarget = null
     }
 
-    fun startPreview() {
+    fun startPreview(fajr: Boolean) {
         stopPreview()
-        val uriString = settings.adhanSoundUri.ifBlank {
+        val chosen = if (fajr) {
+            settings.fajrAdhanSoundUri.ifBlank { settings.adhanSoundUri }
+        } else {
+            settings.adhanSoundUri
+        }
+        val uriString = chosen.ifBlank {
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.toString() ?: ""
         }
         if (uriString.isBlank()) {
@@ -187,7 +193,7 @@ fun PrayerSettingsScreen(
             player.setOnPreparedListener {
                 try {
                     it.start()
-                    previewing = true
+                    previewTarget = if (fajr) "fajr" else "general"
                 } catch (_: Throwable) {
                     stopPreview()
                     onShowToast("تعذّر تشغيل المعاينة")
@@ -216,6 +222,7 @@ fun PrayerSettingsScreen(
         }
     }
 
+    var audioTargetFajr by remember { mutableStateOf(false) }
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -230,8 +237,15 @@ fun PrayerSettingsScreen(
         }
         stopPreview()
         val name = queryDisplayName(context, uri)
-        onUpdateSettings { it.copy(adhanSoundUri = uri.toString(), adhanSoundName = name) }
-        onShowToast("تم اختيار صوت المؤذن: $name")
+        if (audioTargetFajr) {
+            onUpdateSettings {
+                it.copy(fajrAdhanSoundUri = uri.toString(), fajrAdhanSoundName = name)
+            }
+            onShowToast("تم اختيار صوت أذان الفجر: $name")
+        } else {
+            onUpdateSettings { it.copy(adhanSoundUri = uri.toString(), adhanSoundName = name) }
+            onShowToast("تم اختيار صوت المؤذن: $name")
+        }
     }
 
     /* ---------------- custom reminder dialog state ---------------- */
@@ -244,12 +258,12 @@ fun PrayerSettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 15.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         /* ---------- master toggles ---------- */
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MedallionIcon(DrawnKind.BELL, size = 46.dp, iconSize = 32.dp)
+                MedallionIcon(DrawnKind.BELL, size = 40.dp, iconSize = 28.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     ToggleRow3D(
@@ -264,7 +278,7 @@ fun PrayerSettingsScreen(
             }
             GoldDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MedallionIcon(DrawnKind.COMPASS, size = 46.dp, iconSize = 32.dp)
+                MedallionIcon(DrawnKind.COMPASS, size = 40.dp, iconSize = 28.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     ToggleRow3D(
@@ -277,7 +291,7 @@ fun PrayerSettingsScreen(
             }
             GoldDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MedallionIcon(DrawnKind.GEAR, size = 46.dp, iconSize = 32.dp)
+                MedallionIcon(DrawnKind.GEAR, size = 40.dp, iconSize = 28.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     ToggleRow3D(
@@ -325,7 +339,7 @@ fun PrayerSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 5.dp),
+                            .padding(vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -365,9 +379,9 @@ fun PrayerSettingsScreen(
 
         /* ---------- muezzin sound ---------- */
         SectionTitle3D("اختر المؤذن")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MedallionIcon(DrawnKind.MOSQUE, size = 52.dp, iconSize = 38.dp)
+                MedallionIcon(DrawnKind.MOSQUE, size = 44.dp, iconSize = 32.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -392,13 +406,13 @@ fun PrayerSettingsScreen(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(7.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip3D(
-                    text = if (previewing) "⏸ إيقاف المعاينة" else "▶ معاينة",
-                    selected = previewing
+                    text = if (previewTarget == "general") "⏸ إيقاف المعاينة" else "▶ معاينة",
+                    selected = previewTarget == "general"
                 ) {
-                    if (previewing) stopPreview() else startPreview()
+                    if (previewTarget == "general") stopPreview() else startPreview(fajr = false)
                 }
                 if (settings.adhanSoundUri.isNotBlank()) {
                     Chip3D(text = "↩ رجوع للأذان الافتراضي", selected = false) {
@@ -408,7 +422,7 @@ fun PrayerSettingsScreen(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             GoldButton3D(
                 text = if (settings.adhanSoundUri.isBlank()) {
                     "اختيار صوت أذان من جهازك"
@@ -417,6 +431,7 @@ fun PrayerSettingsScreen(
                 }
             ) {
                 try {
+                    audioTargetFajr = false
                     audioLauncher.launch(arrayOf("audio/*"))
                 } catch (_: Throwable) {
                     onShowToast("لا يوجد تطبيق لاختيار الملفات على هذا الجهاز")
@@ -433,9 +448,75 @@ fun PrayerSettingsScreen(
             )
         }
 
+        /* ---------- Fajr-only muezzin sound ---------- */
+        SectionTitle3D("صوت أذان الفجر")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MedallionIcon(DrawnKind.MOON, size = 44.dp, iconSize = 32.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (settings.fajrAdhanSoundUri.isBlank()) {
+                            "الفجر: نفس صوت باقي الصلوات"
+                        } else {
+                            "الفجر: ${settings.fajrAdhanSoundName.ifBlank { "ملف صوتي من جهازك" }}"
+                        },
+                        color = SalawatiColors.TextPrimary,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        if (settings.fajrAdhanSoundUri.isBlank()) {
+                            "اختر ملفاً خاصاً بالفجر لوحده، وباقي الصلوات تفضل على صوتها"
+                        } else {
+                            "ملف خاص بأذان الفجر فقط، وباقي الصلوات على صوتها"
+                        },
+                        color = SalawatiColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip3D(
+                    text = if (previewTarget == "fajr") "⏸ إيقاف المعاينة" else "▶ معاينة",
+                    selected = previewTarget == "fajr"
+                ) {
+                    if (previewTarget == "fajr") stopPreview() else startPreview(fajr = true)
+                }
+                if (settings.fajrAdhanSoundUri.isNotBlank()) {
+                    Chip3D(text = "حذف صوت الفجر", selected = false) {
+                        stopPreview()
+                        onUpdateSettings {
+                            it.copy(fajrAdhanSoundUri = "", fajrAdhanSoundName = "")
+                        }
+                        onShowToast("رجع أذان الفجر لصوت باقي الصلوات")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            GoldButton3D(
+                text = if (settings.fajrAdhanSoundUri.isBlank()) {
+                    "اختيار صوت أذان الفجر من جهازك"
+                } else {
+                    "استبدال ملف الفجر"
+                }
+            ) {
+                try {
+                    audioTargetFajr = true
+                    audioLauncher.launch(arrayOf("audio/*"))
+                } catch (_: Throwable) {
+                    onShowToast("لا يوجد تطبيق لاختيار الملفات على هذا الجهاز")
+                }
+            }
+        }
+
         /* ---------- per-prayer adhan ---------- */
         SectionTitle3D("أذان كل صلاة")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             if (!settings.prayerNotificationsEnabled) {
                 Text(
                     "إشعارات الصلاة مقفولة من الأعلى، فالأذان لن يعمل حتى لو مفاتيح الصلوات مفتوحة.",
@@ -455,7 +536,7 @@ fun PrayerSettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -491,7 +572,7 @@ fun PrayerSettingsScreen(
 
         /* ---------- adhkar reminders ---------- */
         SectionTitle3D("تذكيرات الأذكار")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             ReminderTimeRow(
                 icon = DrawnKind.SUN,
                 title = "أذكار الصباح",
@@ -531,7 +612,7 @@ fun PrayerSettingsScreen(
 
         /* ---------- daily wird ---------- */
         SectionTitle3D("تذكيرات الورد اليومي")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             ReminderTimeRow(
                 icon = DrawnKind.BOOK,
                 title = "ورد القرآن اليومي — الصبح",
@@ -571,7 +652,7 @@ fun PrayerSettingsScreen(
 
         /* ---------- Kahf ---------- */
         SectionTitle3D("تذكير سورة الكهف")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             ReminderTimeRow(
                 icon = DrawnKind.BOOK,
                 title = "قراءة سورة الكهف",
@@ -591,9 +672,9 @@ fun PrayerSettingsScreen(
 
         /* ---------- salawat ---------- */
         SectionTitle3D("الصلاة على النبي ﷺ")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MedallionIcon(DrawnKind.HEART, size = 46.dp, iconSize = 32.dp)
+                MedallionIcon(DrawnKind.HEART, size = 40.dp, iconSize = 28.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     ToggleRow3D(
@@ -626,7 +707,7 @@ fun PrayerSettingsScreen(
 
         /* ---------- custom reminders ---------- */
         SectionTitle3D("تذكيراتك الخاصة")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             if (settings.customReminders.isEmpty()) {
                 Text(
                     "لسه ما عندكش تذكيرات خاصة. ضيف تذكيراً يومياً باسمك ووقتك، " +
@@ -635,16 +716,16 @@ fun PrayerSettingsScreen(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(7.dp))
             }
             settings.customReminders.forEachIndexed { idx, reminder ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MedallionIcon(DrawnKind.BELL, size = 42.dp, iconSize = 30.dp)
+                    MedallionIcon(DrawnKind.BELL, size = 38.dp, iconSize = 27.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -716,7 +797,7 @@ fun PrayerSettingsScreen(
                 }
                 if (idx < settings.customReminders.lastIndex) GoldDivider()
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(7.dp))
             GoldButton3D(text = "＋ إضافة تذكير") {
                 newTitle = ""
                 newHour = 8
@@ -727,14 +808,14 @@ fun PrayerSettingsScreen(
 
         /* ---------- font scale ---------- */
         SectionTitle3D("حجم خط التطبيق")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             Text(
                 "يكبر ويصغر نصوص كل التطبيق بنفس النسبة، من غير ما يغيّر مواقيت الصلاة.",
                 color = SalawatiColors.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(7.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -781,9 +862,9 @@ fun PrayerSettingsScreen(
 
         /* ---------- home-screen widget ---------- */
         SectionTitle3D("ويدجت الشاشة الرئيسية")
-        Card3D {
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MedallionIcon(DrawnKind.HOME, size = 46.dp, iconSize = 32.dp)
+                MedallionIcon(DrawnKind.HOME, size = 40.dp, iconSize = 28.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -801,7 +882,7 @@ fun PrayerSettingsScreen(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             if (pinSupported) {
                 GoldButton3D(text = "تثبيت الويدجت على الشاشة الرئيسية") {
                     val ok = try {
@@ -838,7 +919,7 @@ fun PrayerSettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(26.dp))
+        Spacer(modifier = Modifier.height(16.dp))
     }
 
     /* ---------- add-custom-reminder dialog ---------- */
@@ -874,7 +955,7 @@ fun PrayerSettingsScreen(
                             unfocusedPlaceholderColor = SalawatiColors.TextDim
                         )
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -967,10 +1048,10 @@ private fun ReminderTimeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        MedallionIcon(icon, size = 46.dp, iconSize = 32.dp)
+        MedallionIcon(icon, size = 40.dp, iconSize = 28.dp)
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -1001,7 +1082,7 @@ private fun FontStepButton(text: String, enabled: Boolean, onClick: () -> Unit) 
     val shape = CircleShape
     Box(
         modifier = Modifier
-            .size(54.dp)
+            .size(46.dp)
             .shadow(
                 9.dp, shape,
                 ambientColor = SalawatiColors.GoldDeep.copy(alpha = if (enabled) 0.55f else 0.15f),
