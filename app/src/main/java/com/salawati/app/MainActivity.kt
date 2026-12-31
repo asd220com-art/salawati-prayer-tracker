@@ -18,7 +18,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +85,7 @@ import com.salawati.app.ui.components.ToastBanner
 import com.salawati.app.ui.screens.AdhkarScreen
 import com.salawati.app.ui.screens.AssistantAction
 import com.salawati.app.ui.screens.AssistantScreen
+import com.salawati.app.ui.screens.ZadRobotIcon
 import com.salawati.app.ui.screens.AppTab
 import com.salawati.app.ui.screens.HomeScreen
 import com.salawati.app.ui.screens.MoreScreen
@@ -673,12 +679,23 @@ private fun SalawatiApp(
         // the chat input.
         if (current != Dest.Sub(SubPage.ASSISTANT)) {
             val fabShape = RoundedCornerShape(999.dp)
+            val fabInteraction = remember { MutableInteractionSource() }
+            val fabPressed by fabInteraction.collectIsPressedAsState()
+            val fabScale by animateFloatAsState(
+                targetValue = if (fabPressed) 0.9f else 1f,
+                animationSpec = tween(120),
+                label = "assistantFabScale"
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 14.dp, bottom = 96.dp)
                     .navigationBarsPadding()
-                    .size(60.dp)
+                    .size(62.dp)
+                    .graphicsLayer {
+                        scaleX = fabScale
+                        scaleY = fabScale
+                    }
                     .shadow(
                         14.dp, fabShape,
                         ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.55f),
@@ -686,15 +703,22 @@ private fun SalawatiApp(
                     )
                     .clip(fabShape)
                     .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                        Brush.radialGradient(
+                            listOf(Color(0xFF33599F), Color(0xFF0D1E42))
                         )
                     )
-                    .border(1.2.dp, Color(0xFFFFE9A8), fabShape)
-                    .clickable { push(Dest.Sub(SubPage.ASSISTANT)) },
+                    .border(1.4.dp, SalawatiColors.Gold, fabShape)
+                    .clickable(interactionSource = fabInteraction, indication = null) {
+                        push(Dest.Sub(SubPage.ASSISTANT))
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                DrawnIcon(DrawnKind.CHAT, modifier = Modifier.size(36.dp))
+                // Hollow gold robot: blinks and floats on its own, and
+                // squeezes its eyes shut while pressed.
+                ZadRobotIcon(
+                    modifier = Modifier.size(44.dp),
+                    eyesClosed = fabPressed
+                )
             }
         }
 

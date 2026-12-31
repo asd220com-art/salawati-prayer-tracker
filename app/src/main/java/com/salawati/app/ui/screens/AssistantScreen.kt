@@ -1,5 +1,15 @@
 package com.salawati.app.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,12 +42,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -50,10 +68,13 @@ import com.salawati.app.model.PrayerStatus
 import com.salawati.app.prayer.PrayerTimes
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
-import com.salawati.app.ui.components.DrawnIcon
-import com.salawati.app.ui.components.DrawnKind
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
 
 /** Where an assistant reply button takes the user. */
 enum class AssistantAction(val label: String) {
@@ -117,18 +138,41 @@ fun AssistantScreen(
     }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var thinkingCount by remember { mutableIntStateOf(0) }
+    var replyJob by remember { mutableStateOf<Job?>(null) }
+    var robotTaps by remember { mutableIntStateOf(0) }
+    val thinking = thinkingCount > 0
 
     fun ask(raw: String) {
         val q = raw.trim()
         if (q.isEmpty()) return
         messages.add(ChatMessage(fromUser = true, text = q))
-        val reply = assistantAnswer(state, q)
-        messages.add(ChatMessage(fromUser = false, text = reply.text, action = reply.action))
         input = ""
+        val reply = assistantAnswer(state, q)
+        // The reply does not pop in instantly: the robot "thinks/types"
+        // first, for a short realistic pause scaled with reply length.
+        // Questions asked meanwhile queue in order, so replies never
+        // pile up or arrive out of order; leaving the screen cancels
+        // the pending reply with the composition scope.
+        val previous = replyJob
+        thinkingCount++
+        replyJob = scope.launch {
+            try {
+                previous?.join()
+                delay((700L + reply.text.length * 2L).coerceIn(700L, 1200L))
+                messages.add(
+                    ChatMessage(fromUser = false, text = reply.text, action = reply.action)
+                )
+            } finally {
+                thinkingCount = (thinkingCount - 1).coerceAtLeast(0)
+            }
+        }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, thinking) {
+        val last = messages.lastIndex + if (thinking) 1 else 0
+        if (last >= 0) listState.animateScrollToItem(last)
     }
 
     Column(
@@ -137,6 +181,46 @@ fun AssistantScreen(
             .imePadding()
             .padding(horizontal = 14.dp)
     ) {
+        // Assistant header: the hollow robot lives here, blinking and
+        // floating; tapping it makes it blink and bounce.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 9.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF1C3468).copy(alpha = 0.92f), Color(0xFF0D1D40).copy(alpha = 0.95f))
+                    )
+                )
+                .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ZadRobotIcon(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clickable { robotTaps++ },
+                thinking = thinking,
+                tapSignal = robotTaps
+            )
+            Spacer(modifier = Modifier.width(11.dp))
+            Column {
+                Text(
+                    "مساعد زاد",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+                Text(
+                    if (thinking) "بيفكّر وبيكتب…" else "جاهز أساعدك، اسألني عن أي حاجة في التطبيق",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary
+                )
+            }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -144,8 +228,15 @@ fun AssistantScreen(
                 .weight(1f),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            itemsIndexed(messages) { _, msg ->
-                MessageBubble(msg = msg, onNavigate = onNavigate)
+            itemsIndexed(messages) { index, msg ->
+                MessageBubble(
+                    msg = msg,
+                    robotAnimated = index == messages.lastIndex && !thinking,
+                    onNavigate = onNavigate
+                )
+            }
+            if (thinking) {
+                item { TypingBubble() }
             }
             item { Spacer(modifier = Modifier.height(2.dp)) }
         }
@@ -222,7 +313,7 @@ fun AssistantScreen(
 }
 
 @Composable
-private fun MessageBubble(msg: ChatMessage, onNavigate: (AssistantAction) -> Unit) {
+private fun MessageBubble(msg: ChatMessage, robotAnimated: Boolean, onNavigate: (AssistantAction) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (msg.fromUser) Arrangement.Start else Arrangement.End,
@@ -231,13 +322,13 @@ private fun MessageBubble(msg: ChatMessage, onNavigate: (AssistantAction) -> Uni
         if (!msg.fromUser) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(38.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Brush.radialGradient(listOf(Color(0xFF33599F), Color(0xFF0D1E42))))
                     .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                DrawnIcon(DrawnKind.CHAT, modifier = Modifier.size(24.dp))
+                ZadRobotIcon(modifier = Modifier.size(30.dp), animate = robotAnimated)
             }
             Spacer(modifier = Modifier.width(7.dp))
         }
@@ -285,6 +376,239 @@ private fun MessageBubble(msg: ChatMessage, onNavigate: (AssistantAction) -> Uni
                 ) {
                     Text(action.label, fontSize = 13.sp, fontWeight = FontWeight.Black, color = Color(0xFF2A1E03))
                 }
+            }
+        }
+    }
+}
+
+
+/**
+ * Zad's assistant robot (v4.16): a hollow (outline-only, transparent
+ * inside) gold robot drawn on Canvas in the app's drawn-icon style.
+ * It blinks on its own, floats gently, sways its antenna, reacts to
+ * taps with a blink and a bounce, and while [thinking] its antenna
+ * light pulses. Only the instances that pass [animate] run the loops,
+ * so a long chat does not animate every bubble avatar.
+ */
+@Composable
+fun ZadRobotIcon(
+    modifier: Modifier = Modifier,
+    animate: Boolean = true,
+    thinking: Boolean = false,
+    eyesClosed: Boolean = false,
+    tapSignal: Int = 0
+) {
+    val transition = rememberInfiniteTransition(label = "zadRobot")
+    val blink by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = if (thinking) 1600 else 3600
+                1f at 0
+                1f at (durationMillis * 0.86f).toInt()
+                0.08f at (durationMillis * 0.92f).toInt()
+                1f at (durationMillis * 0.97f).toInt()
+                1f at durationMillis
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "robotBlink"
+    )
+    val floatPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (thinking) 1100 else 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "robotFloat"
+    )
+    val pressEye by animateFloatAsState(
+        targetValue = if (eyesClosed) 0.08f else 1f,
+        animationSpec = tween(120),
+        label = "robotPressEye"
+    )
+    val tapScale = remember { Animatable(1f) }
+    val tapEye = remember { Animatable(1f) }
+    LaunchedEffect(tapSignal) {
+        if (tapSignal > 0) {
+            launch {
+                tapEye.animateTo(0.08f, tween(90))
+                tapEye.animateTo(1f, tween(160))
+            }
+            tapScale.animateTo(1.14f, tween(110))
+            tapScale.animateTo(0.96f, tween(110))
+            tapScale.animateTo(1f, tween(140))
+        }
+    }
+    val eyeOpen = if (animate) minOf(blink, pressEye, tapEye.value) else minOf(pressEye, tapEye.value)
+    val bobPx = if (animate) sin(floatPhase) * 3f else 0f
+    val sway = if (animate) sin(floatPhase * 0.5f) else 0f
+    val antennaPulse = if (thinking && animate) 0.75f + 0.45f * (0.5f + 0.5f * sin(floatPhase * 2f)) else 1f
+
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            translationY = bobPx
+            scaleX = tapScale.value
+            scaleY = tapScale.value
+        }
+    ) {
+        val w = size.width
+        val h = size.height
+        val gold = Brush.verticalGradient(
+            listOf(Color(0xFFFFF0B3), SalawatiColors.Gold, SalawatiColors.GoldDark)
+        )
+        val stroke = w * 0.065f
+        val headLeft = w * 0.16f
+        val headTop = h * 0.30f
+        val headW = w * 0.68f
+        val headH = h * 0.52f
+        val corner = CornerRadius(w * 0.16f, w * 0.16f)
+
+        // Antenna: sways gently, its light pulses while thinking.
+        val antennaBase = Offset(w * 0.5f, headTop)
+        val antennaTip = Offset(w * (0.5f + 0.07f * sway), h * 0.13f)
+        drawLine(gold, antennaBase, antennaTip, strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
+        drawCircle(
+            gold,
+            radius = w * 0.055f * antennaPulse,
+            center = antennaTip,
+            style = Stroke(width = stroke * 0.75f)
+        )
+        if (thinking) {
+            drawCircle(SalawatiColors.Gold, radius = w * 0.028f * antennaPulse, center = antennaTip)
+        }
+
+        // Ears: hollow side knobs.
+        drawRoundRect(
+            gold,
+            topLeft = Offset(w * 0.055f, h * 0.47f),
+            size = Size(w * 0.09f, h * 0.2f),
+            cornerRadius = CornerRadius(w * 0.045f, w * 0.045f),
+            style = Stroke(width = stroke * 0.85f)
+        )
+        drawRoundRect(
+            gold,
+            topLeft = Offset(w * 0.855f, h * 0.47f),
+            size = Size(w * 0.09f, h * 0.2f),
+            cornerRadius = CornerRadius(w * 0.045f, w * 0.045f),
+            style = Stroke(width = stroke * 0.85f)
+        )
+
+        // Head: outline only, transparent inside (مفرّغ).
+        drawRoundRect(
+            gold,
+            topLeft = Offset(headLeft, headTop),
+            size = Size(headW, headH),
+            cornerRadius = corner,
+            style = Stroke(width = stroke)
+        )
+
+        // Eyes: gold ovals that squash shut when blinking.
+        val eyeR = w * 0.062f
+        val eyeY = h * 0.52f
+        listOf(w * 0.36f, w * 0.64f).forEach { eyeX ->
+            val eyeH = (eyeR * 2f * eyeOpen).coerceAtLeast(stroke * 0.55f)
+            drawOval(
+                gold,
+                topLeft = Offset(eyeX - eyeR, eyeY - eyeH / 2f),
+                size = Size(eyeR * 2f, eyeH)
+            )
+        }
+
+        // Mouth: a small smile, or a tiny "o" while thinking.
+        if (thinking) {
+            drawCircle(
+                gold,
+                radius = w * 0.035f,
+                center = Offset(w * 0.5f, h * 0.70f),
+                style = Stroke(width = stroke * 0.7f)
+            )
+        } else {
+            drawArc(
+                gold,
+                startAngle = 25f,
+                sweepAngle = 130f,
+                useCenter = false,
+                topLeft = Offset(w * 0.40f, h * 0.60f),
+                size = Size(w * 0.20f, h * 0.16f),
+                style = Stroke(width = stroke * 0.8f, cap = StrokeCap.Round)
+            )
+        }
+
+        // Chin/neck hint under the head.
+        drawLine(
+            gold,
+            Offset(w * 0.42f, h * 0.90f),
+            Offset(w * 0.58f, h * 0.90f),
+            strokeWidth = stroke * 0.8f,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/** "Typing" bubble shown while the robot thinks before replying. */
+@Composable
+private fun TypingBubble() {
+    val transition = rememberInfiniteTransition(label = "typingDots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "typingPhase"
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Brush.radialGradient(listOf(Color(0xFF33599F), Color(0xFF0D1E42))))
+                .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            ZadRobotIcon(modifier = Modifier.size(30.dp), thinking = true)
+        }
+        Spacer(modifier = Modifier.width(7.dp))
+        val shape = RoundedCornerShape(
+            topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp
+        )
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF1C3468).copy(alpha = 0.95f), Color(0xFF0D1D40).copy(alpha = 0.97f))
+                    )
+                )
+                .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.4f), shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "بيكتب",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = SalawatiColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.width(7.dp))
+            repeat(3) { i ->
+                val lift = (0.5f + 0.5f * sin(phase - i * 0.9f))
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 2.dp)
+                        .graphicsLayer { translationY = -lift * 5f }
+                        .size(7.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(SalawatiColors.Gold.copy(alpha = 0.45f + 0.55f * lift))
+                )
             }
         }
     }
