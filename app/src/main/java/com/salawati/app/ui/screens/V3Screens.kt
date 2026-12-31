@@ -1,6 +1,7 @@
 package com.salawati.app.ui.screens
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -31,7 +32,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -851,6 +854,19 @@ private fun updateLocationFromDevice(
 
 /* ------------------------------- Adhkar ------------------------------- */
 
+private fun formatAdhkarTime(hhMm: String): String {
+    val parts = hhMm.split(":")
+    val h = parts.getOrNull(0)?.toIntOrNull() ?: 6
+    val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+    val suffix = if (h < 12) "ص" else "م"
+    val h12 = when {
+        h == 0 -> 12
+        h > 12 -> h - 12
+        else -> h
+    }
+    return "%d:%02d %s".format(h12, m, suffix)
+}
+
 @Composable
 fun AdhkarScreen(
     state: UiState,
@@ -859,12 +875,10 @@ fun AdhkarScreen(
     onToggleFavorite: (String) -> Unit,
     onIncrementDhikr: (String) -> Unit,
     onSetReminder: (Boolean) -> Unit,
+    onSetReminderTimes: (String, String) -> Unit = { _, _ -> },
     onBackFromReader: (() -> Unit)? = null
 ) {
     var selectedId by remember(initialCategoryId) { mutableStateOf(initialCategoryId) }
-    // Opened straight into a reader (e.g. from the home adhkar card): back
-    // returns to the previous page. Opened from the categories list: back
-    // returns to the list.
     var directReader by remember(initialCategoryId) { mutableStateOf(initialCategoryId != null) }
     var showAdhkarSettings by remember { mutableStateOf(false) }
     fun readerBack() {
@@ -890,10 +904,10 @@ fun AdhkarScreen(
         else -> AdhkarData.category(selectedId!!)
     }
 
+    // Header stays pinned at the top; only the content below scrolls.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 15.dp, vertical = 12.dp)
     ) {
         if (selected == null && showAdhkarSettings) {
@@ -912,16 +926,21 @@ fun AdhkarScreen(
                 Spacer(modifier = Modifier.width(11.dp))
                 Column {
                     Text("إعدادات الأذكار", fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
-                    Text("التذكيرات الخاصة بصفحة الأذكار", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
+                    Text("التذكيرات الخاصة بصفحة الأذكار", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
                 }
             }
             Spacer(modifier = Modifier.height(13.dp))
-            Card3D {
-                ToggleRow3D(
-                    title = "تذكير أذكار الصباح والمساء",
-                    subtitle = "الصباح ٦:٠٠ ص · المساء ٥:٣٠ م",
-                    checked = state.settings.adhkarReminderEnabled,
-                    onCheckedChange = onSetReminder
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                AdhkarReminderSettingsCard(
+                    enabled = state.settings.adhkarReminderEnabled,
+                    morningTime = state.settings.adhkarMorningTime,
+                    eveningTime = state.settings.adhkarEveningTime,
+                    onSetReminder = onSetReminder,
+                    onSetReminderTimes = onSetReminderTimes
                 )
             }
         } else if (selected == null) {
@@ -945,83 +964,91 @@ fun AdhkarScreen(
                     DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(24.dp))
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            val cats = AdhkarData.categories + favCategory
-            cats.chunked(2).forEach { rowCats ->
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    rowCats.forEach { cat ->
-                        val doneToday = state.adhkarDone[state.todayKey]?.contains(cat.id) == true
-                        Card3D(
-                            modifier = Modifier.weight(1f),
-                            glow = SalawatiColors.GlowBlue,
-                            corner = 18.dp,
-                            contentPadding = 10.dp,
-                            onClick = { directReader = false; selectedId = cat.id }
-                        ) {
-                          Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                          ) {
-                            MedallionIcon(
-                                when (cat.id) {
-                                    "morning" -> DrawnKind.SUN
-                                    "evening", "sleep" -> DrawnKind.MOON
-                                    "favorites" -> DrawnKind.HEART
-                                    "after_prayer" -> DrawnKind.MOSQUE
-                                    else -> DrawnKind.BOOK
-                                },
-                                size = 38.dp, iconSize = 26.dp
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(cat.title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary, textAlign = TextAlign.Center)
-                            Text(cat.subtitle, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary, textAlign = TextAlign.Center)
-                            Text(
-                                if (doneToday) "✓ أتممتها اليوم" else "${cat.items.size} ذكرًا",
-                                color = SalawatiColors.Gold,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                textAlign = TextAlign.Center
-                            )
-                          }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                val cats = AdhkarData.categories + favCategory
+                cats.chunked(2).forEach { rowCats ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        rowCats.forEach { cat ->
+                            val doneToday = state.adhkarDone[state.todayKey]?.contains(cat.id) == true
+                            Card3D(
+                                modifier = Modifier.weight(1f),
+                                glow = SalawatiColors.GlowBlue,
+                                corner = 18.dp,
+                                contentPadding = 10.dp,
+                                onClick = { directReader = false; selectedId = cat.id }
+                            ) {
+                              Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                              ) {
+                                MedallionIcon(
+                                    when (cat.id) {
+                                        "morning" -> DrawnKind.SUN
+                                        "evening", "sleep" -> DrawnKind.MOON
+                                        "favorites" -> DrawnKind.HEART
+                                        "after_prayer" -> DrawnKind.MOSQUE
+                                        else -> DrawnKind.BOOK
+                                    },
+                                    size = 38.dp, iconSize = 26.dp
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(cat.title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary, textAlign = TextAlign.Center)
+                                Text(cat.subtitle, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary, textAlign = TextAlign.Center)
+                                Text(
+                                    if (doneToday) "✓ أتممتها اليوم" else "${cat.items.size} ذكرًا",
+                                    color = SalawatiColors.Gold,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                              }
+                            }
                         }
+                        if (rowCats.size == 1) Spacer(modifier = Modifier.weight(1f))
                     }
-                    if (rowCats.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.height(9.dp))
                 }
-                Spacer(modifier = Modifier.height(9.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
                         .background(Brush.linearGradient(listOf(Color(0xFF1C3468), Color(0xFF0D1D40))))
-                        .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.55f), RoundedCornerShape(13.dp))
                         .clickable { readerBack() },
                     contentAlignment = Alignment.Center
                 ) {
-                    ChevronIcon(pointsRight = true, modifier = Modifier.size(24.dp))
+                    ChevronIcon(pointsRight = true, modifier = Modifier.size(22.dp))
                 }
-                Spacer(modifier = Modifier.width(11.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text(selected.title, fontSize = 24.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                    Text(selected.title, fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                     Text(
                         "دوس على الذكر للعدّ، وهيتنقل للي بعده لما يخلص",
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = SalawatiColors.TextSecondary
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(13.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             if (selected.items.isEmpty()) {
                 Card3D {
                     Text(
                         "لسه مفيش أذكار مفضلة. دوس على القلب جنب أي ذكر عشان تحفظه هنا.",
                         color = SalawatiColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp
                     )
                 }
             } else {
@@ -1031,11 +1058,110 @@ fun AdhkarScreen(
                     alreadyDone = state.adhkarDone[state.todayKey]?.contains(selected.id) == true,
                     onToggleFavorite = onToggleFavorite,
                     onIncrementDhikr = onIncrementDhikr,
-                    onComplete = { onCompleteCategory(selected.id) }
+                    onComplete = { onCompleteCategory(selected.id) },
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun AdhkarReminderSettingsCard(
+    enabled: Boolean,
+    morningTime: String,
+    eveningTime: String,
+    onSetReminder: (Boolean) -> Unit,
+    onSetReminderTimes: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    var showTimesDialog by remember { mutableStateOf(false) }
+    var draftMorning by remember(morningTime) { mutableStateOf(morningTime) }
+    var draftEvening by remember(eveningTime) { mutableStateOf(eveningTime) }
+
+    Card3D {
+        Box(modifier = Modifier.clickable {
+            draftMorning = morningTime
+            draftEvening = eveningTime
+            showTimesDialog = true
+        }) {
+            ToggleRow3D(
+                title = "تذكير أذكار الصباح والمساء",
+                subtitle = "الصباح ${formatAdhkarTime(morningTime)} · المساء ${formatAdhkarTime(eveningTime)} — دوس لاختيار الوقت",
+                checked = enabled,
+                onCheckedChange = onSetReminder
+            )
+        }
+    }
+
+    if (showTimesDialog) {
+        AlertDialog(
+            onDismissRequest = { showTimesDialog = false },
+            containerColor = Color(0xFF10244D),
+            title = {
+                Text(
+                    "أوقات تذكير الأذكار",
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(
+                        "وقت أذكار الصباح" to draftMorning,
+                        "وقت أذكار المساء" to draftEvening
+                    ).forEach { (label, value) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    val parts = value.split(":")
+                                    val h = parts.getOrNull(0)?.toIntOrNull() ?: 6
+                                    val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                                    TimePickerDialog(
+                                        context,
+                                        { _, pickedHour, pickedMinute ->
+                                            val picked = "%02d:%02d".format(pickedHour, pickedMinute)
+                                            if (label.contains("الصباح")) {
+                                                draftMorning = picked
+                                            } else {
+                                                draftEvening = picked
+                                            }
+                                        },
+                                        h, m, false
+                                    ).show()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, fontWeight = FontWeight.ExtraBold, color = SalawatiColors.TextPrimary)
+                            Text(
+                                formatAdhkarTime(value),
+                                fontWeight = FontWeight.Black,
+                                color = SalawatiColors.Gold
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSetReminderTimes(draftMorning, draftEvening)
+                    showTimesDialog = false
+                }) {
+                    Text("حفظ", fontWeight = FontWeight.Black, color = SalawatiColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimesDialog = false }) {
+                    Text("إلغاء", fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -1046,7 +1172,8 @@ private fun AdhkarReader(
     alreadyDone: Boolean,
     onToggleFavorite: (String) -> Unit,
     onIncrementDhikr: (String) -> Unit,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val remaining = remember(category.id) {
@@ -1055,122 +1182,144 @@ private fun AdhkarReader(
         }
     }
     var completed by remember(category.id) { mutableStateOf(alreadyDone) }
-    val total = category.items.sumOf { it.repeat }.coerceAtLeast(1)
-    val doneCount = category.items.sumOf { it.repeat - (remaining[it.id] ?: it.repeat) }
+    // Progress counts each dhikr card as ONE, however many repetitions it
+    // has: a 100x dhikr finished adds 1, so progress is items done / items.
+    val total = category.items.size.coerceAtLeast(1)
+    val doneCount = category.items.count { (remaining[it.id] ?: it.repeat) <= 0 }
 
-    Card3D {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("تقدمك", fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
-            Text(
-                "$doneCount من $total",
-                color = SalawatiColors.Gold,
-                fontWeight = FontWeight.Black
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        ProgressBar3D(progress = doneCount.toFloat() / total)
-        if (completed) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "✓ أتممت ${category.title} اليوم، بارك الله فيك",
-                color = SalawatiColors.Gold,
-                fontWeight = FontWeight.Black
-            )
-        }
-    }
-    Spacer(modifier = Modifier.height(12.dp))
-
-    category.items.forEach { item ->
-        val left = remaining[item.id] ?: item.repeat
-        val finished = left <= 0
-        Card3D(
-            modifier = Modifier.padding(bottom = 11.dp),
-            glow = if (finished) SalawatiColors.GoldDeep else SalawatiColors.GlowBlue,
-            onClick = {
-                if (left > 0) {
-                    remaining[item.id] = left - 1
-                    item.formulaId?.let { onIncrementDhikr(it) }
-                    vibrate(context, if (left - 1 == 0) 90 else 18)
-                    if (category.items.all { (remaining[it.id] ?: it.repeat) <= 0 }) {
-                        completed = true
-                        onComplete()
-                    }
-                }
-            }
-        ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    item.text,
-                    modifier = Modifier.weight(1f),
-                    color = if (finished) SalawatiColors.TextSecondary else SalawatiColors.TextPrimary,
-                    fontSize = 19.sp,
-                    lineHeight = 34.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .clickable { onToggleFavorite(item.id) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (favorites.contains(item.id)) {
-                        DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(24.dp))
-                    } else {
-                        Text("♡", fontSize = 21.sp, color = SalawatiColors.TextSecondary)
-                    }
-                }
-            }
-            if (item.note.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    item.note,
-                    color = SalawatiColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(modifier = Modifier.height(9.dp))
+    Column(modifier = modifier) {
+        // Pinned, compact progress card; the dhikr cards scroll under it.
+        Card3D(contentPadding = 11.dp, corner = 18.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text("تقدمك", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                 Text(
-                    if (finished) "✓ تم" else "اضغط للعدّ",
-                    color = SalawatiColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    "$doneCount من $total",
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    color = SalawatiColors.Gold,
+                    fontWeight = FontWeight.Black
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            if (finished) Brush.verticalGradient(
-                                listOf(Color(0xFFFFEEB0), SalawatiColors.GoldDeep)
-                            ) else Brush.verticalGradient(
-                                listOf(Color(0xFF1E3870), Color(0xFF0D1E42))
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            if (finished) Color(0xFFFFE9A8) else Color(0xFF3D5A94),
-                            RoundedCornerShape(999.dp)
-                        )
-                        .padding(horizontal = 15.dp, vertical = 6.dp)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            ProgressBar3D(progress = doneCount.toFloat() / total)
+            if (completed) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    "✓ أتممت ${category.title} اليوم، بارك الله فيك",
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = SalawatiColors.Gold,
+                    fontWeight = FontWeight.Black
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+            category.items.forEach { item ->
+                val left = remaining[item.id] ?: item.repeat
+                val finished = left <= 0
+                Card3D(
+                    modifier = Modifier.padding(bottom = 11.dp),
+                    glow = if (finished) SalawatiColors.GoldDeep else SalawatiColors.GlowBlue,
+                    onClick = {
+                        if (left > 0) {
+                            remaining[item.id] = left - 1
+                            item.formulaId?.let { onIncrementDhikr(it) }
+                            vibrate(context, if (left - 1 == 0) 90 else 18)
+                            if (category.items.all { (remaining[it.id] ?: it.repeat) <= 0 }) {
+                                completed = true
+                                onComplete()
+                            }
+                        }
+                    }
                 ) {
-                    Text(
-                        if (finished) "✓" else "باقي $left",
-                        fontWeight = FontWeight.Black,
-                        color = if (finished) Color(0xFF2A1E03) else SalawatiColors.Gold
-                    )
+                    Row(verticalAlignment = Alignment.Top) {
+                        Spacer(modifier = Modifier.width(38.dp))
+                        Text(
+                            item.text,
+                            modifier = Modifier.weight(1f),
+                            color = if (finished) SalawatiColors.TextSecondary else SalawatiColors.TextPrimary,
+                            fontSize = 19.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.07f))
+                                .clickable { onToggleFavorite(item.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (favorites.contains(item.id)) {
+                                DrawnIcon(DrawnKind.HEART, modifier = Modifier.size(24.dp))
+                            } else {
+                                Text("♡", fontSize = 21.sp, color = SalawatiColors.TextSecondary)
+                            }
+                        }
+                    }
+                    if (item.note.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            item.note,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = SalawatiColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(9.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (finished) "✓ تم" else "اضغط للعدّ",
+                            color = SalawatiColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (finished) Brush.verticalGradient(
+                                        listOf(Color(0xFFFFEEB0), SalawatiColors.GoldDeep)
+                                    ) else Brush.verticalGradient(
+                                        listOf(Color(0xFF1E3870), Color(0xFF0D1E42))
+                                    )
+                                )
+                                .border(
+                                    1.dp,
+                                    if (finished) Color(0xFFFFE9A8) else Color(0xFF3D5A94),
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .padding(horizontal = 15.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                if (finished) "✓" else "باقي $left",
+                                fontWeight = FontWeight.Black,
+                                color = if (finished) Color(0xFF2A1E03) else SalawatiColors.Gold
+                            )
+                        }
+                    }
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

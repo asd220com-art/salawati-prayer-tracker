@@ -691,35 +691,41 @@ fun ProgressBar3D(progress: Float, modifier: Modifier = Modifier) {
 
 @Composable
 fun ScreenHeader3D(title: String, subtitle: String = "") {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .height(30.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(SalawatiColors.GoldLight, SalawatiColors.GoldDeep)
+    // Wrapped in a Column so title and subtitle stack instead of
+    // overlapping when the header sits inside a Box/Row weight.
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(SalawatiColors.GoldLight, SalawatiColors.GoldDeep)
+                        )
                     )
-                )
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            title,
-            color = SalawatiColors.TextPrimary,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Black
-        )
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                title,
+                color = SalawatiColors.TextPrimary,
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle,
+                color = SalawatiColors.TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.height(13.dp))
     }
-    if (subtitle.isNotBlank()) {
-        Text(
-            subtitle,
-            color = SalawatiColors.TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
-    Spacer(modifier = Modifier.height(13.dp))
 }
 
 @Composable

@@ -278,6 +278,11 @@ private fun SalawatiApp(
                         onToggleFavorite = vm::toggleFavoriteAdhkar,
                         onIncrementDhikr = { vm.incrementDhikr(it) },
                         onSetReminder = vm::setAdhkarReminder,
+                        onSetReminderTimes = { morning, evening ->
+                            vm.updateSettings {
+                                it.copy(adhkarMorningTime = morning, adhkarEveningTime = evening)
+                            }
+                        },
                         onBackFromReader = { goBack() }
                     )
                     is Dest.Sub -> when (dest.page) {
@@ -413,7 +418,12 @@ private fun SalawatiApp(
                             onCompleteCategory = vm::completeAdhkar,
                             onToggleFavorite = vm::toggleFavoriteAdhkar,
                             onIncrementDhikr = { vm.incrementDhikr(it) },
-                            onSetReminder = vm::setAdhkarReminder
+                            onSetReminder = vm::setAdhkarReminder,
+                            onSetReminderTimes = { morning, evening ->
+                                vm.updateSettings {
+                                    it.copy(adhkarMorningTime = morning, adhkarEveningTime = evening)
+                                }
+                            }
                         )
                         AppTab.TASBEEH -> TasbeehScreen(
                             state = state,
