@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -101,6 +102,7 @@ import com.salawati.app.ui.screens.PrayerSettingsScreen
 import com.salawati.app.ui.screens.ProfileScreen
 import com.salawati.app.ui.screens.PrayersScreen
 import com.salawati.app.ui.screens.QiblaScreen
+import com.salawati.app.ui.screens.resolvedProfileName
 import com.salawati.app.ui.screens.SettingsScreen
 import com.salawati.app.ui.screens.StatsScreen
 import com.salawati.app.ui.screens.StatsV3Screen
@@ -738,6 +740,111 @@ private fun SalawatiApp(
                 ZadRobotIcon(
                     modifier = Modifier.size(44.dp),
                     eyesClosed = fabPressed
+                )
+            }
+        }
+
+        // Assistant welcome (v4.18): on a real app open the robot pops
+        // up above its floating button with «أهلاً بيك» and the time
+        // greeting, then goes away on its own or on tap. Once per
+        // activity (returning from background does not retrigger it),
+        // at most once per 15 minutes across quick reopens, and it
+        // waits for the what's-new / Friday / restore dialogs and
+        // yields to the adhan banner instead of fighting them.
+        var welcomeArmed by remember { mutableStateOf(false) }
+        var welcomeVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(700)
+            val last = context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+                .getLong("last_assistant_welcome_at", 0L)
+            if (System.currentTimeMillis() - last >= 15 * 60 * 1000L) {
+                welcomeArmed = true
+            }
+        }
+        LaunchedEffect(
+            welcomeArmed, showWhatsNew, showWeeklySummary,
+            state.pendingRestoreOffer, adhanAlert, current
+        ) {
+            if (!welcomeArmed) return@LaunchedEffect
+            if (current == Dest.Sub(SubPage.ASSISTANT) || adhanAlert != null) {
+                welcomeVisible = false
+                welcomeArmed = false
+                return@LaunchedEffect
+            }
+            if (showWhatsNew || showWeeklySummary || state.pendingRestoreOffer) {
+                return@LaunchedEffect
+            }
+            welcomeVisible = true
+            context.getSharedPreferences("salawati_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putLong("last_assistant_welcome_at", System.currentTimeMillis())
+                .apply()
+            delay(5200)
+            welcomeVisible = false
+            welcomeArmed = false
+        }
+        AnimatedVisibility(
+            visible = welcomeVisible && current != Dest.Sub(SubPage.ASSISTANT),
+            enter = slideInVertically(tween(380)) { it / 2 } + fadeIn(tween(320)) +
+                scaleIn(tween(380), initialScale = 0.9f),
+            exit = slideOutVertically(tween(260)) { it / 2 } + fadeOut(tween(240)),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 14.dp, bottom = 168.dp)
+                .navigationBarsPadding()
+                .widthIn(max = 300.dp)
+        ) {
+            val welcomeShape = RoundedCornerShape(20.dp)
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            Row(
+                modifier = Modifier
+                    .shadow(
+                        14.dp, welcomeShape,
+                        ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.5f),
+                        spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.6f)
+                    )
+                    .clip(welcomeShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF1C3468).copy(alpha = 0.97f),
+                                Color(0xFF0D1D40).copy(alpha = 0.98f)
+                            )
+                        )
+                    )
+                    .border(1.2.dp, SalawatiColors.Gold.copy(alpha = 0.8f), welcomeShape)
+                    .clickable {
+                        welcomeVisible = false
+                        welcomeArmed = false
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ZadRobotIcon(modifier = Modifier.size(46.dp))
+                Spacer(modifier = Modifier.width(9.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "أهلاً بيك يا ${resolvedProfileName(state)} 🌿",
+                        fontSize = 15.5.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.Gold
+                    )
+                    Text(
+                        (if (hour in 4..11) "صباح الخير" else "مساء الخير") +
+                            "، أنا مساعد زاد. دوس عليّا تحت لو محتاج أي حاجة.",
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    "✕",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextSecondary
                 )
             }
         }

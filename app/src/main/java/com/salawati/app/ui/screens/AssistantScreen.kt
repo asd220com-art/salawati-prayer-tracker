@@ -8,6 +8,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -117,7 +120,9 @@ enum class AssistantAction(val label: String) {
 private data class ChatMessage(
     val fromUser: Boolean,
     val text: String,
-    val action: AssistantAction? = null
+    val action: AssistantAction? = null,
+    // Stable identity for LazyColumn keys + item animations (v4.18).
+    val id: Long = 0L
 )
 
 private data class AssistantReply(
@@ -182,12 +187,13 @@ fun AssistantScreen(
     var thinkingCount by remember { mutableIntStateOf(0) }
     var replyJob by remember { mutableStateOf<Job?>(null) }
     var robotTaps by remember { mutableIntStateOf(0) }
+    var repliesArrived by remember { mutableIntStateOf(0) }
     val thinking = thinkingCount > 0
 
     fun ask(raw: String) {
         val q = raw.trim()
         if (q.isEmpty()) return
-        messages.add(ChatMessage(fromUser = true, text = q))
+        messages.add(ChatMessage(fromUser = true, text = q, id = messages.size.toLong()))
         input = ""
         val reply = assistantAnswer(state, q)
         // The reply does not pop in instantly: the robot "thinks/types"
@@ -228,9 +234,12 @@ fun AssistantScreen(
                     ChatMessage(
                         fromUser = false,
                         text = finalReply.text,
-                        action = finalReply.action
+                        action = finalReply.action,
+                        id = messages.size.toLong()
                     )
                 )
+                // The header robot reacts when a reply lands (v4.18).
+                repliesArrived++
             } finally {
                 thinkingCount = (thinkingCount - 1).coerceAtLeast(0)
             }
@@ -269,7 +278,7 @@ fun AssistantScreen(
                     .size(52.dp)
                     .clickable { robotTaps++ },
                 thinking = thinking,
-                tapSignal = robotTaps
+                tapSignal = robotTaps + repliesArrived
             )
             Spacer(modifier = Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -322,15 +331,29 @@ fun AssistantScreen(
                 .weight(1f),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            itemsIndexed(messages) { index, msg ->
-                MessageBubble(
-                    msg = msg,
-                    robotAnimated = index == messages.lastIndex && !thinking,
-                    onNavigate = onNavigate
-                )
+            itemsIndexed(messages, key = { _, msg -> msg.id }) { index, msg ->
+                Box(modifier = Modifier.animateItem()) {
+                    MessageBubble(
+                        msg = msg,
+                        robotAnimated = index == messages.lastIndex && !thinking,
+                        onNavigate = onNavigate
+                    )
+                }
             }
-            if (thinking) {
-                item { TypingBubble() }
+            // Always present so the typing bubble can animate OUT when
+            // the reply arrives instead of vanishing (v4.18).
+            item(key = "typing") {
+                AnimatedVisibility(
+                    visible = thinking,
+                    enter = fadeIn(tween(240)) +
+                        slideInVertically(tween(280)) { it / 2 } +
+                        scaleIn(tween(280), initialScale = 0.92f),
+                    exit = fadeOut(tween(200)) +
+                        shrinkVertically(tween(220)) +
+                        scaleOut(tween(200), targetScale = 0.92f)
+                ) {
+                    TypingBubble()
+                }
             }
             item { Spacer(modifier = Modifier.height(2.dp)) }
         }
@@ -733,6 +756,16 @@ private fun askOpenRouter(apiKey: String, question: String): String {
 
 @Composable
 private fun MessageBubble(msg: ChatMessage, robotAnimated: Boolean, onNavigate: (AssistantAction) -> Unit) {
+    // Replies (and questions) rise in softly instead of popping (v4.18):
+    // fade + gentle slide up + slight scale, once per message.
+    var appeared by remember(msg.id) { mutableStateOf(false) }
+    LaunchedEffect(msg.id) { appeared = true }
+    AnimatedVisibility(
+        visible = appeared,
+        enter = fadeIn(tween(300)) +
+            slideInVertically(tween(340)) { it / 3 } +
+            scaleIn(tween(340), initialScale = 0.92f)
+    ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (msg.fromUser) Arrangement.Start else Arrangement.End,
@@ -747,7 +780,12 @@ private fun MessageBubble(msg: ChatMessage, robotAnimated: Boolean, onNavigate: 
                     .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.8f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                ZadRobotIcon(modifier = Modifier.size(30.dp), animate = robotAnimated)
+                ZadRobotIcon(
+                    modifier = Modifier.size(30.dp),
+                    animate = robotAnimated,
+                    // Latest reply's robot blinks/bounces as it lands.
+                    tapSignal = if (robotAnimated && msg.id > 0) msg.id.toInt() else 0
+                )
             }
             Spacer(modifier = Modifier.width(7.dp))
         }
@@ -797,6 +835,7 @@ private fun MessageBubble(msg: ChatMessage, robotAnimated: Boolean, onNavigate: 
                 }
             }
         }
+    }
     }
 }
 

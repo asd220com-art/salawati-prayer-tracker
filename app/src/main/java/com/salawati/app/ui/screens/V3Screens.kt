@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.AbsoluteAlignment
@@ -96,6 +97,7 @@ import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
 import java.util.Calendar
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class AppTab(val label: String) {
     HOME("الرئيسية"),
@@ -1538,27 +1540,37 @@ private fun AdhkarReader(
     }
     var completed by remember(category.id) { mutableStateOf(alreadyDone) }
     var showCompletionDialog by remember(category.id) { mutableStateOf(false) }
+    var showResetConfirm by remember(category.id) { mutableStateOf(false) }
+    val readerScroll = rememberScrollState()
+    val readerScope = rememberCoroutineScope()
     // Progress counts each dhikr card as ONE, however many repetitions it
     // has: a 100x dhikr finished adds 1, so progress is items done / items.
     val total = category.items.size.coerceAtLeast(1)
     val doneCount = category.items.count { (remaining[it.id] ?: it.repeat) <= 0 }
 
+    // Same reset as the completion dialog's «تصفير الأذكار»: clears
+    // today's saved progress for this category (adhkarProgress +
+    // adhkarDone, so the home card reopens) without touching XP.
     fun resetAll() {
         onReset()
         category.items.forEach { remaining[it.id] = it.repeat }
         completed = false
         showCompletionDialog = false
+        showResetConfirm = false
+        readerScope.launch { readerScroll.animateScrollTo(0) }
     }
+    val anyProgress = completed ||
+        category.items.any { (remaining[it.id] ?: it.repeat) < it.repeat }
 
     Column(modifier = modifier) {
         // Pinned, compact progress card; the dhikr cards scroll under it.
         Card3D(contentPadding = 11.dp, corner = 18.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("تقدمك", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     "$doneCount من $total",
                     fontSize = 14.sp,
@@ -1566,6 +1578,36 @@ private fun AdhkarReader(
                     color = SalawatiColors.Gold,
                     fontWeight = FontWeight.Black
                 )
+                Spacer(modifier = Modifier.weight(1f))
+                // «تصفير الذكر» pinned at the physical top-left of every
+                // adhkar reader (end of the RTL row, never mirrors).
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (anyProgress) SalawatiColors.Gold.copy(alpha = 0.16f)
+                            else Color.White.copy(alpha = 0.05f)
+                        )
+                        .border(
+                            1.dp,
+                            if (anyProgress) SalawatiColors.Gold.copy(alpha = 0.8f)
+                            else SalawatiColors.Gold.copy(alpha = 0.3f),
+                            RoundedCornerShape(999.dp)
+                        )
+                        .clickable(enabled = anyProgress) { showResetConfirm = true }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "↺ تصفير الذكر",
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        fontWeight = FontWeight.Black,
+                        color = if (anyProgress) SalawatiColors.Gold
+                        else SalawatiColors.TextSecondary.copy(alpha = 0.6f)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(6.dp))
             ProgressBar3D(progress = doneCount.toFloat() / total)
@@ -1585,7 +1627,7 @@ private fun AdhkarReader(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(readerScroll)
                 .padding(horizontal = 5.dp)
         ) {
             category.items.forEach { item ->
@@ -1790,6 +1832,61 @@ private fun AdhkarReader(
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            containerColor = Color(0xFF0B1E47),
+            title = {
+                Text(
+                    "تصفير ${category.title}؟",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    "هيتصفّر تقدّمك في التصنيف ده النهاردة وتبدأ من الأول. " +
+                        "نقاط XP اللي خدتها مش هتتمسح.",
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFFFFEEB0), SalawatiColors.Gold, SalawatiColors.GoldDeep)
+                            )
+                        )
+                        .clickable { resetAll() }
+                        .padding(horizontal = 20.dp, vertical = 11.dp)
+                ) {
+                    Text(
+                        "تصفير",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color(0xFF2A1E03)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text(
+                        "إلغاء",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                }
+            }
+        )
     }
 
     if (showCompletionDialog) {
