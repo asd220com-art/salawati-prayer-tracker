@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -1423,7 +1424,7 @@ private fun AdhkarReader(
                     }
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomLeft)
+                            .align(BiasAlignment(-1f, 1f)) // physical bottom-left, even in RTL
                             .padding(start = 10.dp, bottom = 8.dp)
                             .size(38.dp)
                             .clip(CircleShape)
