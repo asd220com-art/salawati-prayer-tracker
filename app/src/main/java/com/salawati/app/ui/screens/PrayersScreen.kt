@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -76,15 +75,15 @@ fun PrayersScreen(
     // Tapping a cell selects that day and opens the status sheet for that
     // prayer, so marking/editing any day still works. Sunnah marking stays
     // in the Prayer tab cards.
+    // Newest first: in RTL the first LazyRow item sits at the right,
+    // right beside the fixed prayer-icon column, so today's column is
+    // fully visible the moment the page opens (v4.23: it used to be
+    // half-clipped at that edge). Scrolling sideways walks back
+    // through the older days.
     val dayKeys = remember(state.todayKey) {
-        (-59..0).map { DateUtils.addDaysToKey(state.todayKey, it) }
+        (0 downTo -59).map { DateUtils.addDaysToKey(state.todayKey, it) }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(dayKeys) {
-        // Start scrolled to the most recent days (end of the list in RTL
-        // is the oldest; index 0 is the oldest, so scroll near the end).
-        listState.scrollToItem((dayKeys.size - 8).coerceAtLeast(0))
-    }
     val cell = 34.dp
     val gap = 6.dp
 
@@ -168,7 +167,6 @@ fun PrayersScreen(
                 // Scrollable day columns
                 LazyRow(
                     state = listState,
-                    reverseLayout = true,
                     horizontalArrangement = Arrangement.spacedBy(gap),
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.weight(1f)

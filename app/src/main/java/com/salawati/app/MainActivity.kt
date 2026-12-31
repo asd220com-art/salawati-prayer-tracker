@@ -384,20 +384,9 @@ private fun SalawatiApp(
                                 onOpenSettings = { push(Dest.Sub(SubPage.SETTINGS)) },
                                 onOpenStats = { push(Dest.Tab(AppTab.STATS)) },
                                 onOpenQibla = { push(Dest.Sub(SubPage.QIBLA)) },
-                                onSetAdhan = vm::setAdhanEnabled,
-                                onSetSalawat = vm::setSalawatReminder,
-                                onSetAdhkarReminder = vm::setAdhkarReminder,
-                                onSetWeeklySummary = vm::setWeeklySummary,
-                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) },
-                                onBackupToDrive = vm::backupToDrive,
-                                onRestoreFromDrive = {
-                                    confirmDialog = ConfirmDialogState(
-                                        title = "استرجاع النسخة من جوجل",
-                                        message = "سيتم استبدال بيانات هذا الجهاز بالنسخة المحفوظة على حساب جوجل. متأكد؟",
-                                        confirmText = "استرجاع",
-                                        onConfirm = { vm.restoreFromDrive() }
-                                    )
-                                }
+                                onOpenPrayerSettings = { push(Dest.Sub(SubPage.PRAYER_SETTINGS)) },
+                                onOpenProfile = { push(Dest.Sub(SubPage.PROFILE)) },
+                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) }
                             )
                         }
                         SubPage.SETTINGS -> SubPageScaffold(title = SubPage.SETTINGS.title, onBack = { goBack() }) {
@@ -430,7 +419,8 @@ private fun SalawatiApp(
                                 },
                                 onShowToast = vm::showToast,
                                 onUpdateSettings = vm::updateSettings,
-                                onOpenMore = { push(Dest.Sub(SubPage.MORE)) }
+                                onExportJson = vm::exportJson,
+                                onImportJson = vm::importJson
                             )
                         }
                         SubPage.PRAYER_SETTINGS -> SubPageScaffold(title = SubPage.PRAYER_SETTINGS.title, onBack = { goBack() }) {
@@ -525,9 +515,7 @@ private fun SalawatiApp(
                             onTogglePrayer = { prayer ->
                                 vm.goToToday()
                                 activePrayerSheet = prayer
-                            },
-                            onSetSalawat = vm::setSalawatReminder,
-                            onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) }
+                            }
                         )
                         AppTab.PRAYER -> PrayerTabScreen(
                             state = state,

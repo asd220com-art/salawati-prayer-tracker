@@ -1491,14 +1491,15 @@ fun MoreScreen(
     onOpenSettings: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenQibla: () -> Unit,
-    onSetAdhan: (Prayer, Boolean) -> Unit,
-    onSetSalawat: (Boolean, Int?) -> Unit,
-    onSetAdhkarReminder: (Boolean) -> Unit,
-    onSetWeeklySummary: (Boolean) -> Unit,
-    onBackupToDrive: () -> Unit,
-    onRestoreFromDrive: () -> Unit,
+    onOpenPrayerSettings: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onOpenSalawat: () -> Unit = {}
 ) {
+    // v4.23 cleanup: «المزيد» is a clean hub for the non-daily sections.
+    // The inline adhan/reminder toggles and direct backup buttons that
+    // used to live here duplicated their own pages (prayer settings,
+    // salawat settings, general settings) — each thing now lives in
+    // exactly one place, one tap away from here.
     val name = state.settings.userProfile.displayName.trim().ifBlank { "علاء" }
     Column(
         modifier = Modifier
@@ -1506,13 +1507,20 @@ fun MoreScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 15.dp, vertical = 12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(onClick = onOpenProfile)
+                .padding(vertical = 4.dp)
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(name, fontSize = 24.sp, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
                 Text(
                     if (state.settings.userProfile.signedIn) {
                         state.settings.userProfile.email
-                    } else "حسابك ونسختك الاحتياطية",
+                    } else "بروفايلي · الاسم والصورة والنقاط",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = SalawatiColors.TextSecondary
@@ -1547,101 +1555,34 @@ fun MoreScreen(
             subtitle = "بوصلة القبلة من موقعك",
             onClick = onOpenQibla
         )
-
-        SectionTitle3D("إعدادات الصلاة والمؤذن")
-        Card3D {
-            val moreContext = LocalContext.current
-            Text(
-                "صوت المؤذن: صوت منبه الجهاز الافتراضي، وتقدر تغيّره من إعدادات أصوات الموبايل. ولو الأذان اتأخر، فعّل «المنبهات والتذكيرات» للتطبيق من إعدادات الموبايل.",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = SalawatiColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(9.dp))
-            GoldButton3D(text = "فتح إعدادات المنبهات الدقيقة") {
-                try {
-                    val intent = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        android.content.Intent(
-                            android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                            android.net.Uri.parse("package:" + moreContext.packageName)
-                        )
-                    } else {
-                        android.content.Intent(
-                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.parse("package:" + moreContext.packageName)
-                        )
-                    }
-                    moreContext.startActivity(intent)
-                } catch (_: Throwable) {
-                }
-            }
-            Prayer.entries.forEach { prayer ->
-                ToggleRow3D(
-                    title = "أذان ${prayer.arabicName}",
-                    checked = state.settings.adhanOn(prayer.id),
-                    onCheckedChange = { onSetAdhan(prayer, it) }
-                )
-            }
-        }
-
-        SectionTitle3D("التذكيرات")
-        Card3D {
-            ToggleRow3D(
-                title = "أذكار الصباح والمساء",
-                subtitle = "الصباح ٦:٠٠ ص · المساء ٥:٣٠ م",
-                checked = state.settings.adhkarReminderEnabled,
-                onCheckedChange = onSetAdhkarReminder
-            )
-            ToggleRow3D(
-                title = "الصلاة على النبي ﷺ",
-                subtitle = "تذكير صوتي — وساعات هدوء من ١١ م إلى ٦ ص",
-                checked = state.settings.salawatEnabled,
-                onCheckedChange = { onSetSalawat(it, null) }
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    "كل",
-                    fontWeight = FontWeight.ExtraBold,
-                    color = SalawatiColors.TextPrimary
-                )
-                listOf(5, 10, 15, 30, 60).forEach { minutes ->
-                    Chip3D(
-                        text = if (minutes == 60) "ساعة" else "$minutes دقيقة",
-                        selected = state.settings.salawatIntervalMin == minutes
-                    ) { onSetSalawat(state.settings.salawatEnabled, minutes) }
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            GoldButton3D(text = "إعدادات صوت تذكير الصلاة على النبي ‹") { onOpenSalawat() }
-            Spacer(modifier = Modifier.height(6.dp))
-            ToggleRow3D(
-                title = "الملخص الأسبوعي",
-                subtitle = "إشعار كل جمعة الصبح 9",
-                checked = state.settings.weeklySummaryEnabled,
-                onCheckedChange = onSetWeeklySummary
-            )
-        }
-
-        Spacer(modifier = Modifier.height(13.dp))
         MenuRow3D(
-            kind = DrawnKind.CLOUD,
-            title = "النسخة الاحتياطية على جوجل",
-            subtitle = if (state.driveBusy) "جارٍ التنفيذ..." else "احفظ نسخة من بياناتك على حسابك",
-            onClick = onBackupToDrive
+            kind = DrawnKind.BELL,
+            title = "إعدادات الصلاة والمؤذن",
+            subtitle = "صوت المؤذن والإقامة والتذكيرات والويدجت",
+            onClick = onOpenPrayerSettings
+        )
+        MenuRow3D(
+            kind = DrawnKind.HEART,
+            title = "تذكير الصلاة على النبي ﷺ",
+            subtitle = "الصوت ووقت التكرار وساعات الهدوء",
+            onClick = onOpenSalawat
         )
         MenuRow3D(
             kind = DrawnKind.CLOUD,
-            title = "استرجاع النسخة من جوجل",
-            subtitle = "استبدال بيانات الجهاز بالنسخة المحفوظة",
-            onClick = onRestoreFromDrive
+            title = "الحساب والنسخة الاحتياطية",
+            subtitle = if (state.driveBusy) {
+                "جارٍ الاتصال بحساب جوجل…"
+            } else if (state.settings.userProfile.signedIn) {
+                "آخر حفظ: " + state.settings.userProfile.lastSyncTime.ifBlank { "لم يتم بعد" }
+            } else {
+                "حفظ على جوجل أو ملف على هاتفك"
+            },
+            onClick = onOpenSettings
         )
         MenuRow3D(
             kind = DrawnKind.GEAR,
             title = "الإعدادات العامة",
-            subtitle = "الحساب · التحديثات · المظهر · مسح البيانات",
+            subtitle = "المظهر · حجم الخط · التحديثات · البيانات",
             onClick = onOpenSettings
         )
         Spacer(modifier = Modifier.height(8.dp))

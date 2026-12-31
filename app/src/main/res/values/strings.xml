@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">زاد</string>
     <string name="app_tagline">زاد يومك بالطاعة والذكر</string>
+    <string name="widget_description">مواقيت صلوات اليوم والصلاة القادمة وعدّادها</string>
 </resources>

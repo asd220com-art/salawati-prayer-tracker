@@ -85,7 +85,8 @@ fun SettingsScreen(
     onRequestWipe: () -> Unit,
     onShowToast: (String) -> Unit,
     onUpdateSettings: ((com.salawati.app.model.AppSettings) -> com.salawati.app.model.AppSettings) -> Unit = {},
-    onOpenMore: () -> Unit = {}
+    onExportJson: () -> String = { "" },
+    onImportJson: (String) -> Boolean = { false }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -119,6 +120,56 @@ fun SettingsScreen(
     }
 
     var confirmRestore by remember { mutableStateOf(false) }
+
+    // Local file backup (v4.23): works immediately with no Google
+    // account and no Cloud setup — export the same payload JSON to a
+    // file the user picks, import it back the same way.
+    var localBusy by remember { mutableStateOf(false) }
+    var pendingImportText by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        localBusy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(onExportJson().toByteArray(Charsets.UTF_8))
+                    } != null
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            localBusy = false
+            onShowToast(
+                if (ok) "تم حفظ النسخة الاحتياطية في الملف"
+                else "تعذّر حفظ الملف، جرّب مكان تاني"
+            )
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        localBusy = true
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)?.readText()
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            localBusy = false
+            if (text.isNullOrBlank()) {
+                onShowToast("تعذّرت قراءة الملف، اختر ملف نسخة زاد")
+            } else {
+                pendingImportText = text
+            }
+        }
+    }
 
     // Update check state
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -375,28 +426,6 @@ fun SettingsScreen(
                 }
             }
 
-            // More: qibla, adhan/reminders hub, Drive backup
-            SectionHeading("الصلاة والأذكار والتذكيرات")
-            Card3D(onClick = onOpenMore, corner = 16.dp, contentPadding = 9.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "المؤذن والتذكيرات والقبلة",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Black,
-                            color = SalawatiColors.TextPrimary
-                        )
-                        Text(
-                            "اتجاه القبلة، صوت المؤذن وحجمه، أذان كل صلاة والتذكيرات",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SalawatiColors.TextSecondary
-                        )
-                    }
-                    ChevronIcon(pointsRight = false, modifier = Modifier.size(22.dp))
-                }
-            }
-
             // 1. Google account
             SectionHeading("الحساب والنسخ الاحتياطي")
             GlowingCard3D(
@@ -532,7 +561,12 @@ fun SettingsScreen(
                         color = SalawatiColors.TextSecondary
                     )
                     Text(
-                        text = "تُحفظ النسخة في مساحة التطبيق الخاصة على Google Drive، وتقدر تسترجعها على أي موبايل جديد بعد تسجيل الدخول بنفس الحساب.",
+                        text = "تُحفظ النسخة في مساحة التطبيق الخاصة على Google Drive، وتقدر تسترجعها على أي موبايل جديد بعد تسجيل الدخول بنفس الحساب." +
+                            if (prof.signedIn) {
+                                ""
+                            } else {
+                                " ولو تسجيل الدخول رفض، فإعداد Google Cloud لسه ما اكتملش من صاحب التطبيق — النسخة المحلية بملف تحت شغالة على طول من غير حساب."
+                            },
                         fontSize = 11.sp,
                         color = SalawatiColors.TextSecondary,
                         lineHeight = 16.sp,
@@ -577,6 +611,92 @@ fun SettingsScreen(
                                 textColor = Color.White,
                                 enabled = prof.signedIn && !state.driveBusy,
                                 onClick = { confirmRestore = true }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Local file backup: no account, no Cloud setup needed.
+            Spacer(modifier = Modifier.height(10.dp))
+            GlowingCard3D(
+                modifier = Modifier.fillMaxWidth(),
+                tintColor = SalawatiColors.CardBg,
+                glowColor = SalawatiColors.Gold
+            ) {
+                Column(modifier = Modifier.padding(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = AppIcons.Cloud,
+                            contentDescription = null,
+                            tint = SalawatiColors.Gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "نسخة احتياطية بملف على هاتفك",
+                            fontSize = 13.sp,
+                            color = SalawatiColors.TextPrimary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Text(
+                        text = "احفظ كل بياناتك في ملف تختار مكانه بنفسك، واسترجعه في أي وقت أو على موبايل جديد. شغالة فوراً من غير حساب جوجل.",
+                        fontSize = 11.sp,
+                        color = SalawatiColors.TextSecondary,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (localBusy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                color = accentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "جارٍ التعامل مع الملف…",
+                                fontSize = 13.sp,
+                                color = SalawatiColors.TextMuted
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            SettingsActionButton(
+                                text = "حفظ نسخة في ملف",
+                                background = accentColor,
+                                textColor = Color.White,
+                                enabled = !localBusy,
+                                onClick = {
+                                    try {
+                                        exportLauncher.launch("zad-backup-${state.todayKey}.json")
+                                    } catch (_: Throwable) {
+                                        onShowToast("تعذّر فتح اختيار مكان الحفظ")
+                                    }
+                                }
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            SettingsActionButton(
+                                text = "استرجاع من ملف",
+                                background = Color(0xFF24468C),
+                                textColor = Color.White,
+                                enabled = !localBusy,
+                                onClick = {
+                                    try {
+                                        importLauncher.launch(
+                                            arrayOf("application/json", "text/plain", "*/*")
+                                        )
+                                    } catch (_: Throwable) {
+                                        onShowToast("تعذّر فتح اختيار الملف")
+                                    }
+                                }
                             )
                         }
                     }
@@ -698,6 +818,28 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmRestore = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (pendingImportText != null) {
+        AlertDialog(
+            onDismissRequest = { pendingImportText = null },
+            title = { Text("استرجاع النسخة من الملف") },
+            text = {
+                Text("سيتم استبدال بياناتك الحالية على هذا الجهاز بالنسخة الموجودة في الملف. هل أنت متأكد؟")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val text = pendingImportText
+                    pendingImportText = null
+                    if (text == null || !onImportJson(text)) {
+                        onShowToast("الملف ده مش نسخة زاد صالحة")
+                    }
+                }) { Text("استرجاع") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportText = null }) { Text("إلغاء") }
             }
         )
     }

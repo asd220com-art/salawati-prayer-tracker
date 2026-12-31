@@ -163,9 +163,7 @@ fun HomeScreen(
     onOpenAdhkar: (String) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
-    onTogglePrayer: (Prayer) -> Unit,
-    onSetSalawat: (Boolean, Int?) -> Unit,
-    onOpenSalawat: () -> Unit = {}
+    onTogglePrayer: (Prayer) -> Unit
 ) {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val isMorning = hour in 4..11
@@ -309,53 +307,49 @@ fun HomeScreen(
             }
         }
 
-        // Adhkar / Tasbeeh tiles
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Card3D(
-                modifier = Modifier.weight(1f),
-                glow = SalawatiColors.GlowBlue,
-                corner = 20.dp,
-                contentPadding = 9.dp,
-                onClick = { onNavigate(AppTab.ADHKAR) }
+        // Next prayer hero (v4.23 cleanup): the home page is the day at
+        // a glance — next prayer + countdown, today's prayers, the
+        // time-based adhkar above, and the points in the top bar. The
+        // adhkar/tasbeeh tiles duplicated the bottom nav, and the
+        // salawat card lives in its own settings page now.
+        Card3D(corner = 20.dp, contentPadding = 12.dp, onClick = { onNavigate(AppTab.PRAYER) }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MedallionIcon(DrawnKind.BOOK, size = 38.dp, iconSize = 27.dp)
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column {
-                        Text("الأذكار", fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
-                        Text(
-                            "${AdhkarData.allItems().size} ذكرًا",
-                            color = SalawatiColors.Gold,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 12.sp
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "الصلاة القادمة" + if (next.isTomorrow) " (غداً)" else "",
+                        color = SalawatiColors.Gold,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    )
+                    Text(
+                        "${next.prayer.arabicName}  ${PrayerTimes.formatTime(next.atMillis)}",
+                        color = SalawatiColors.TextPrimary,
+                        fontSize = 27.sp,
+                        lineHeight = 33.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1
+                    )
                 }
-                Spacer(modifier = Modifier.height(5.dp))
-                Text("اقرأ أذكارك واسمعها", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
-            }
-            Card3D(
-                modifier = Modifier.weight(1f),
-                glow = SalawatiColors.GlowBlue,
-                corner = 20.dp,
-                contentPadding = 9.dp,
-                onClick = { onNavigate(AppTab.TASBEEH) }
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MedallionIcon(DrawnKind.BEADS, size = 38.dp, iconSize = 27.dp)
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column {
-                        Text("المسبحة", fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, fontWeight = FontWeight.Black, color = SalawatiColors.TextPrimary)
-                        Text(
-                            "${DhikrFormula.entries.size} صيغ",
-                            color = SalawatiColors.Gold,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 12.sp
-                        )
-                    }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "⌛ ${PrayerTimes.formatCountdown(next.atMillis - now)}",
+                        color = SalawatiColors.Gold,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(5.dp))
+                    val span = (next.atMillis - next.previousMillis).coerceAtLeast(1)
+                    ProgressBar3D(
+                        progress = ((now - next.previousMillis).toFloat() / span).coerceIn(0f, 1f),
+                        modifier = Modifier.width(104.dp)
+                    )
                 }
-                Spacer(modifier = Modifier.height(5.dp))
-                Text("سبّح واذكر الله", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SalawatiColors.TextSecondary)
             }
         }
 
@@ -377,12 +371,6 @@ fun HomeScreen(
                     fontSize = 14.sp
                 )
             }
-            Text(
-                "القادمة: ${next.prayer.arabicName} ${PrayerTimes.formatTime(next.atMillis)} — ${PrayerTimes.formatCountdown(next.atMillis - now)}",
-                color = SalawatiColors.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
             Spacer(modifier = Modifier.height(7.dp))
             ProgressBar3D(progress = todayDone / 5f)
             Spacer(modifier = Modifier.height(6.dp))
@@ -430,21 +418,6 @@ fun HomeScreen(
             }
         }
 
-        // Salawat reminder: tapping the card opens its settings page
-        // (sound file + repeat interval); the switch still toggles here.
-        Card3D(corner = 20.dp, contentPadding = 8.dp, onClick = onOpenSalawat) {
-            ToggleRow3D(
-                title = "الصلاة على النبي ﷺ ‹",
-                subtitle = "تذكير صوتي كل ${state.settings.salawatIntervalMin} دقيقة" +
-                    if (state.settings.salawatSoundName.isNotBlank()) {
-                        " · ${state.settings.salawatSoundName}"
-                    } else {
-                        " · الصوت المدمج في التطبيق"
-                    },
-                checked = state.settings.salawatEnabled,
-                onCheckedChange = { onSetSalawat(it, null) }
-            )
-        }
     }
 }
 

@@ -62,8 +62,10 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• حركة الروبوت اتظبطت مع صباعك، ومش هيطلع برا الشاشة.\n" +
-            "• لو الروبوت اختفى برا الشاشة، هيرجع يظهر جوه على طول."
+        "• سجل الأيام: يوم النهاردة ظاهر كامل مش مقصوص.\n" +
+            "• ترتيب وتنضيف الصفحات، والرئيسية بقت يومك في نظرة واحدة.\n" +
+            "• الويدجت اتصلحت وبتظهر بمواقيت اليوم وعدّاد الصلاة الجاية.\n" +
+            "• نسخة احتياطية بملف على هاتفك، من غير حساب."
 
     fun currentVersion(context: Context): String {
         return try {

@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
 import android.widget.RemoteViews
 import com.salawati.app.MainActivity
 import com.salawati.app.R
@@ -16,11 +18,21 @@ import com.salawati.app.prayer.PrayerTimes
 import com.salawati.app.util.DateUtils
 
 /**
- * Home-screen widget: «زاد», the next prayer with its time, and today's five
- * prayer times (manual times honored via [PrayerTimes.forDate] with
- * settings). Tapping opens the app. Refreshed by the system every
- * 30 minutes (updatePeriodMillis) and on every ReminderScheduler.scheduleAll
- * (app launch, boot, settings change, adhan firing).
+ * Home-screen widget: «زاد», the next prayer with its time and a live
+ * countdown, and today's five prayer times (manual times honored via
+ * [PrayerTimes.forDate] with settings). Tapping opens the app.
+ * Refreshed by the system every 30 minutes (updatePeriodMillis), on
+ * every ReminderScheduler.scheduleAll (app launch, boot, settings
+ * change, adhan firing), when first placed, and when resized.
+ *
+ * v4.23: on ALaa's phone the placed widget rendered as a black empty
+ * box («تعذّرت إضافة تطبيق مصغّر») — the launcher failing to inflate
+ * or update the RemoteViews. The build is now fully defensive: every
+ * update is wrapped so a failure falls back to a minimal static
+ * layout instead of an error box, the layout only uses plain
+ * RemoteViews-safe views, and onEnabled/onAppWidgetOptionsChanged
+ * re-render immediately so a freshly placed widget never sits blank
+ * waiting for the periodic update.
  */
 class ZadWidgetProvider : AppWidgetProvider() {
 
@@ -31,15 +43,28 @@ class ZadWidgetProvider : AppWidgetProvider() {
     ) {
         val settings = loadSettings(context)
         appWidgetIds.forEach { id ->
-            appWidgetManager.updateAppWidget(id, buildViews(context, settings))
+            updateOne(context, appWidgetManager, id, settings)
         }
+    }
+
+    override fun onEnabled(context: Context) {
+        refreshAll(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle?
+    ) {
+        updateOne(context, appWidgetManager, appWidgetId, loadSettings(context))
     }
 
     companion object {
         private const val REQ_OPEN_APP = 5000
 
         private fun loadSettings(context: Context): AppSettings = try {
-            PrayerStorage(context).load().payload.settings
+            PrayerStorage(context.applicationContext).load().payload.settings
         } catch (_: Throwable) {
             AppSettings()
         }
@@ -47,17 +72,35 @@ class ZadWidgetProvider : AppWidgetProvider() {
         /** Re-renders every placed widget; safe no-op when none is placed. */
         fun refreshAll(context: Context, settings: AppSettings? = null) {
             try {
-                val manager = AppWidgetManager.getInstance(context) ?: return
+                val appContext = context.applicationContext
+                val manager = AppWidgetManager.getInstance(appContext) ?: return
                 val ids = manager.getAppWidgetIds(
-                    ComponentName(context, ZadWidgetProvider::class.java)
+                    ComponentName(appContext, ZadWidgetProvider::class.java)
                 )
                 if (ids == null || ids.isEmpty()) return
-                val effective = settings ?: loadSettings(context)
-                ids.forEach { id ->
-                    manager.updateAppWidget(id, buildViews(context, effective))
-                }
+                val effective = settings ?: loadSettings(appContext)
+                ids.forEach { id -> updateOne(appContext, manager, id, effective) }
             } catch (_: Throwable) {
                 // Widget refresh must never break reminder scheduling.
+            }
+        }
+
+        private fun updateOne(
+            context: Context,
+            manager: AppWidgetManager,
+            id: Int,
+            settings: AppSettings
+        ) {
+            try {
+                manager.updateAppWidget(id, buildViews(context, settings))
+            } catch (_: Throwable) {
+                try {
+                    manager.updateAppWidget(
+                        id,
+                        RemoteViews(context.packageName, R.layout.widget_zad)
+                    )
+                } catch (_: Throwable) {
+                }
             }
         }
 
@@ -65,19 +108,30 @@ class ZadWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_zad)
             val todayKey = DateUtils.todayKey()
             val today = PrayerTimes.forDate(todayKey, settings)
+            val now = System.currentTimeMillis()
             val next = PrayerTimes.next(
                 today,
                 PrayerTimes.forDate(DateUtils.addDaysToKey(todayKey, 1), settings),
                 PrayerTimes.forDate(DateUtils.addDaysToKey(todayKey, -1), settings),
-                System.currentTimeMillis()
+                now
             )
 
-            views.setTextViewText(R.id.widget_next_label, "الصلاة القادمة")
+            views.setTextViewText(
+                R.id.widget_next_label,
+                "الصلاة القادمة" + if (next.isTomorrow) " (غداً)" else ""
+            )
             views.setTextViewText(
                 R.id.widget_next_prayer,
-                "${next.prayer.arabicName}  ${PrayerTimes.formatTime(next.atMillis)}" +
-                    if (next.isTomorrow) " (غداً)" else ""
+                "${next.prayer.arabicName}  ${PrayerTimes.formatTime(next.atMillis)}"
             )
+            val remaining = (next.atMillis - now).coerceAtLeast(0L)
+            views.setChronometer(
+                R.id.widget_countdown,
+                SystemClock.elapsedRealtime() + remaining,
+                "يتبقى %s",
+                true
+            )
+            views.setChronometerCountDown(R.id.widget_countdown, true)
 
             val rowIds = listOf(
                 R.id.widget_time_fajr,
