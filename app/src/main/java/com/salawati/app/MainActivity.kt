@@ -107,6 +107,7 @@ import com.salawati.app.ui.screens.MoreScreen
 import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
 import com.salawati.app.ui.screens.PrayerTabScreen
+import com.salawati.app.ui.screens.AdhanLibraryScreen
 import com.salawati.app.ui.screens.PrayerSettingsScreen
 import com.salawati.app.ui.screens.SalawatSettingsScreen
 import com.salawati.app.ui.screens.ProfileScreen
@@ -212,7 +213,8 @@ private enum class SubPage(val title: String) {
     STATS_DETAIL("إحصائيات مفصلة"),
     QIBLA("اتجاه القبلة"),
     ASSISTANT("مساعد زاد"),
-    SALAWAT_SETTINGS("تذكير الصلاة على النبي ﷺ")
+    SALAWAT_SETTINGS("تذكير الصلاة على النبي ﷺ"),
+    ADHAN_LIBRARY("مكتبة أصوات المؤذنين")
 }
 
 /** One entry in the real back stack: a bottom-nav tab, a sub page, or an adhkar reader. */
@@ -236,6 +238,8 @@ private fun SalawatiApp(
     // only exits from the home tab at the bottom of the stack.
     val backStack = remember { mutableStateListOf<Dest>(Dest.Tab(AppTab.HOME)) }
     val current: Dest = backStack.last()
+    // Whether the muezzin library was opened for Fajr only (v4.21).
+    var adhanLibraryForFajr by remember { mutableStateOf(false) }
     var activePrayerSheet by remember { mutableStateOf<Prayer?>(null) }
     fun push(dest: Dest) {
         activePrayerSheet = null
@@ -435,7 +439,19 @@ private fun SalawatiApp(
                                 onSetSalawat = vm::setSalawatReminder,
                                 onSetLocation = vm::setLocation,
                                 onShowToast = vm::showToast,
-                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) }
+                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) },
+                                onOpenAdhanLibrary = { forFajr ->
+                                    adhanLibraryForFajr = forFajr
+                                    push(Dest.Sub(SubPage.ADHAN_LIBRARY))
+                                }
+                            )
+                        }
+                        SubPage.ADHAN_LIBRARY -> SubPageScaffold(title = SubPage.ADHAN_LIBRARY.title, onBack = { goBack() }) {
+                            AdhanLibraryScreen(
+                                state = state,
+                                forFajr = adhanLibraryForFajr,
+                                onUpdateSettings = vm::updateSettings,
+                                onShowToast = vm::showToast
                             )
                         }
                         SubPage.SALAWAT_SETTINGS -> SubPageScaffold(title = SubPage.SALAWAT_SETTINGS.title, onBack = { goBack() }) {
@@ -791,7 +807,17 @@ private fun SalawatiApp(
             // Saved place as fractions (0..1) of the draggable range,
             // so it survives reopening and screen-size changes.
             var robotXFrac by remember {
-                mutableFloatStateOf(robotPrefs.getFloat("robot_x_frac", -1f))
+                // v4.21: the old fraction was mirrored by the RTL
+                // offset bug, so migrate it once (1 - old) to keep
+                // the robot exactly where he left it visually.
+                val migrated = robotPrefs.getFloat("robot_x_frac_v2", -1f)
+                val initial = if (migrated >= 0f) {
+                    migrated
+                } else {
+                    val old = robotPrefs.getFloat("robot_x_frac", -1f)
+                    if (old >= 0f) (1f - old).coerceIn(0f, 1f) else -1f
+                }
+                mutableFloatStateOf(initial)
             }
             var robotYFrac by remember {
                 mutableFloatStateOf(robotPrefs.getFloat("robot_y_frac", -1f))
@@ -799,7 +825,7 @@ private fun SalawatiApp(
             var dragging by remember { mutableStateOf(false) }
             fun saveRobotPlace() {
                 robotPrefs.edit()
-                    .putFloat("robot_x_frac", robotXFrac)
+                    .putFloat("robot_x_frac_v2", robotXFrac)
                     .putFloat("robot_y_frac", robotYFrac)
                     .apply()
             }
@@ -818,7 +844,8 @@ private fun SalawatiApp(
             // Default place (never dragged): where it always was —
             // the start side above the bottom nav.
             val robotXPx = if (robotXFrac < 0f) {
-                maxXPx - with(density) { 6.dp.toPx() }
+                // Never dragged: bottom-left, where it always was.
+                minXPx + with(density) { 6.dp.toPx() }
             } else {
                 minXPx + robotXFrac.coerceIn(0f, 1f) * (maxXPx - minXPx)
             }
@@ -827,6 +854,16 @@ private fun SalawatiApp(
             } else {
                 minYPx + robotYFrac.coerceIn(0f, 1f) * (maxYPx - minYPx)
             }
+            // v4.21 drag fix: Modifier.offset is layout-direction
+            // aware, so in RTL a positive X offset moved the robot
+            // LEFT while dragAmount.x is physical (positive = right)
+            // — dragging left sent it right and vice versa. Pinning
+            // this subtree to LTR makes offset, drag and the bubble
+            // maths all physical left-to-right, so the robot follows
+            // the finger exactly. The bubble text re-enters RTL.
+            var bubbleSize by remember { mutableStateOf(IntSize.Zero) }
+            val bubbleBelow = robotYPx < with(density) { 170.dp.toPx() }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Box(
                 modifier = Modifier
                     .align(BiasAlignment(-1f, -1f))
@@ -844,26 +881,48 @@ private fun SalawatiApp(
                     modifier = Modifier
                         .align(BiasAlignment(-1f, -1f))
                         .offset {
-                            val bubbleMaxPx = with(density) { 290.dp.toPx() }
-                            val bubbleX = (robotSizePx / 2f - bubbleMaxPx / 2f)
+                            // Measured bubble size (not a guessed
+                            // 290x76), centred on the robot and
+                            // clamped inside the screen on both
+                            // sides, above the robot or below it
+                            // near the top — attached wherever the
+                            // robot was left.
+                            val bubbleW = if (bubbleSize.width > 0) {
+                                bubbleSize.width.toFloat()
+                            } else {
+                                with(density) { 250.dp.toPx() }
+                            }
+                            val bubbleH = if (bubbleSize.height > 0) {
+                                bubbleSize.height.toFloat()
+                            } else {
+                                with(density) { 72.dp.toPx() }
+                            }
+                            val gapPx = with(density) { 8.dp.toPx() }
+                            val bubbleX = (robotSizePx / 2f - bubbleW / 2f)
                                 .coerceIn(
                                     marginPx - robotXPx,
-                                    (rootSize.width - bubbleMaxPx - marginPx - robotXPx)
+                                    (rootSize.width - bubbleW - marginPx - robotXPx)
                                         .coerceAtLeast(marginPx - robotXPx)
                                 )
-                            val below = robotYPx < with(density) { 170.dp.toPx() }
                             IntOffset(
                                 bubbleX.toInt(),
-                                if (below) {
-                                    (robotSizePx + with(density) { 12.dp.toPx() }).toInt()
+                                if (bubbleBelow) {
+                                    (robotSizePx + gapPx).toInt()
                                 } else {
-                                    -with(density) { 76.dp.toPx() }.toInt()
+                                    -(bubbleH + gapPx).toInt()
                                 }
                             )
                         }
                 ) {
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-                    Column {
+                    Column(
+                        modifier = Modifier.onSizeChanged { bubbleSize = it },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (bubbleBelow) RobotBubbleTail(pointingUp = true)
+                        CompositionLocalProvider(
+                            LocalLayoutDirection provides LayoutDirection.Rtl
+                        ) {
                         // Speech pill attached to the robot, not a card:
                         // fully rounded, with a little tail pointing
                         // into the robot icon.
@@ -914,20 +973,8 @@ private fun SalawatiApp(
                                 )
                             }
                         }
-                        // Bubble tail into the robot icon.
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .offset(y = (-5).dp)
-                                .size(13.dp)
-                                .rotate(45f)
-                                .background(Color(0xFF10234C))
-                                .border(
-                                    1.2.dp,
-                                    SalawatiColors.Gold.copy(alpha = 0.85f),
-                                    RoundedCornerShape(2.dp)
-                                )
-                        )
+                        }
+                        if (!bubbleBelow) RobotBubbleTail(pointingUp = false)
                     }
                 }
                 Box(
@@ -963,7 +1010,7 @@ private fun SalawatiApp(
                                             ((robotXPx - minXPx) / (maxXPx - minXPx))
                                                 .coerceIn(0f, 1f)
                                         } else {
-                                            1f
+                                            0f
                                         }
                                     }
                                     if (robotYFrac < 0f) robotYFrac = 1f
@@ -1006,6 +1053,7 @@ private fun SalawatiApp(
                     )
                 }
             }
+            }
         }
 
         ToastBanner(
@@ -1039,6 +1087,24 @@ private fun SalawatiApp(
 }
 
 
+
+
+/** Little diamond tail between the greeting bubble and the robot. */
+@Composable
+private fun RobotBubbleTail(pointingUp: Boolean) {
+    Box(
+        modifier = Modifier
+            .offset(y = if (pointingUp) 5.dp else (-5).dp)
+            .size(13.dp)
+            .rotate(45f)
+            .background(Color(0xFF10234C))
+            .border(
+                1.2.dp,
+                SalawatiColors.Gold.copy(alpha = 0.85f),
+                RoundedCornerShape(2.dp)
+            )
+    )
+}
 
 /** Past-week stats for the Friday summary: prayed, sabah, masaa, dhikr, XP. */
 private fun weeklyStats(

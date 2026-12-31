@@ -100,7 +100,8 @@ fun PrayerSettingsScreen(
     onSetSalawat: (Boolean, Int?) -> Unit,
     onSetLocation: (Double, Double, String) -> Unit,
     onShowToast: (String) -> Unit,
-    onOpenSalawat: () -> Unit = {}
+    onOpenSalawat: () -> Unit = {},
+    onOpenAdhanLibrary: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings = state.settings
@@ -423,7 +424,7 @@ fun PrayerSettingsScreen(
                         if (settings.adhanSoundUri.isBlank()) {
                             "صوت منبه الجهاز الافتراضي عند دخول وقت الصلاة"
                         } else {
-                            "ملف من جهازك يُشغَّل كاملاً عند الأذان"
+                            "يُشغَّل كاملاً عند الأذان، من المكتبة أو من ملفات جهازك"
                         },
                         color = SalawatiColors.TextSecondary,
                         fontSize = 12.sp,
@@ -446,6 +447,11 @@ fun PrayerSettingsScreen(
                         onShowToast("رجعنا لصوت الأذان الافتراضي")
                     }
                 }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            GoldButton3D(text = "🎙 مكتبة أصوات المؤذنين") {
+                stopPreview()
+                onOpenAdhanLibrary(false)
             }
             Spacer(modifier = Modifier.height(8.dp))
             GoldButton3D(
@@ -560,25 +566,25 @@ fun PrayerSettingsScreen(
             )
             if (settings.prePrayerReminderEnabled) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "ينبهك قبل الصلاة بـ:",
-                    color = SalawatiColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(modifier = Modifier.height(7.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(5, 10, 15, 20, 30).forEach { minutes ->
-                        Chip3D(
-                            text = "$minutes دقيقة",
-                            selected = settings.prePrayerReminderMinutes == minutes
-                        ) {
+                var showPrePrayerDialog by remember { mutableStateOf(false) }
+                DurationChoiceRow(
+                    label = "ينبهك قبل الصلاة بـ",
+                    valueText = "${settings.prePrayerReminderMinutes} دقيقة"
+                ) { showPrePrayerDialog = true }
+                if (showPrePrayerDialog) {
+                    MinutesPickerDialog(
+                        title = "تنبيه اقتراب الصلاة قبلها بـ",
+                        options = listOf(5, 10, 15, 20, 30).map { it to "$it دقيقة" },
+                        current = settings.prePrayerReminderMinutes,
+                        onPick = { minutes ->
                             onUpdateSettings {
                                 it.copy(prePrayerReminderMinutes = minutes)
                             }
+                            showPrePrayerDialog = false
                             onShowToast("هيوصلك تنبيه قبل كل صلاة بـ $minutes دقيقة")
-                        }
-                    }
+                        },
+                        onDismiss = { showPrePrayerDialog = false }
+                    )
                 }
             }
         }
@@ -605,23 +611,23 @@ fun PrayerSettingsScreen(
             )
             if (settings.iqamaEnabled) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "وقت الإقامة بعد الأذان بـ:",
-                    color = SalawatiColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(modifier = Modifier.height(7.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(5, 10, 15, 20, 30).forEach { minutes ->
-                        Chip3D(
-                            text = "$minutes دقيقة",
-                            selected = settings.iqamaDelayMinutes == minutes
-                        ) {
+                var showIqamaDialog by remember { mutableStateOf(false) }
+                DurationChoiceRow(
+                    label = "وقت الإقامة بعد الأذان بـ",
+                    valueText = "${settings.iqamaDelayMinutes} دقيقة"
+                ) { showIqamaDialog = true }
+                if (showIqamaDialog) {
+                    MinutesPickerDialog(
+                        title = "وقت الإقامة بعد الأذان بـ",
+                        options = listOf(5, 10, 15, 20, 30).map { it to "$it دقيقة" },
+                        current = settings.iqamaDelayMinutes,
+                        onPick = { minutes ->
                             onUpdateSettings { it.copy(iqamaDelayMinutes = minutes) }
+                            showIqamaDialog = false
                             onShowToast("الإقامة هتكون بعد الأذان بـ $minutes دقيقة")
-                        }
-                    }
+                        },
+                        onDismiss = { showIqamaDialog = false }
+                    )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -756,6 +762,11 @@ fun PrayerSettingsScreen(
                         onShowToast("رجع أذان الفجر لصوت باقي الصلوات")
                     }
                 }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            GoldButton3D(text = "🎙 مكتبة المؤذنين لأذان الفجر") {
+                stopPreview()
+                onOpenAdhanLibrary(true)
             }
             Spacer(modifier = Modifier.height(8.dp))
             GoldButton3D(
@@ -947,21 +958,32 @@ fun PrayerSettingsScreen(
                     )
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    "كل",
-                    color = SalawatiColors.TextPrimary,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                listOf(5, 10, 15, 30, 60).forEach { minutes ->
-                    Chip3D(
-                        text = if (minutes == 60) "ساعة" else "$minutes دقيقة",
-                        selected = settings.salawatIntervalMin == minutes
-                    ) { onSetSalawat(settings.salawatEnabled, minutes) }
+            var showSalawatDialog by remember { mutableStateOf(false) }
+            DurationChoiceRow(
+                label = "تكرار صوت الذكر كل",
+                valueText = when (settings.salawatIntervalMin) {
+                    30 -> "نص ساعة"
+                    60 -> "ساعة"
+                    else -> "${settings.salawatIntervalMin} دقائق"
                 }
+            ) { showSalawatDialog = true }
+            if (showSalawatDialog) {
+                MinutesPickerDialog(
+                    title = "تكرار صوت الصلاة على النبي ﷺ كل",
+                    options = listOf(
+                        5 to "5 دقائق",
+                        10 to "10 دقائق",
+                        15 to "15 دقيقة",
+                        30 to "نص ساعة",
+                        60 to "ساعة"
+                    ),
+                    current = settings.salawatIntervalMin,
+                    onPick = { minutes ->
+                        onSetSalawat(settings.salawatEnabled, minutes)
+                        showSalawatDialog = false
+                    },
+                    onDismiss = { showSalawatDialog = false }
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             GoldButton3D(text = "إعدادات صوت التذكير ووقته ‹") { onOpenSalawat() }
@@ -1252,6 +1274,123 @@ private fun zadSwitchColors() = SwitchDefaults.colors(
     uncheckedTrackColor = Color(0xFF1A2C52),
     uncheckedBorderColor = Color(0xFF3D5A94)
 )
+
+/**
+ * A tappable duration box (v4.21): tapping any timing/duration in
+ * prayer settings opens a dialog to choose it, instead of chips
+ * directly on the page (ALaa's request).
+ */
+@Composable
+private fun DurationChoiceRow(
+    label: String,
+    valueText: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            color = SalawatiColors.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            valueText,
+            color = SalawatiColors.Gold,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Black
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            "‹",
+            color = SalawatiColors.Gold,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
+/** Dialog listing duration options; the current one is marked ✓. */
+@Composable
+private fun MinutesPickerDialog(
+    title: String,
+    options: List<Pair<Int, String>>,
+    current: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SalawatiColors.SheetBg,
+        title = {
+            Text(
+                title,
+                color = SalawatiColors.TextPrimary,
+                fontWeight = FontWeight.Black
+            )
+        },
+        text = {
+            Column {
+                options.forEach { (minutes, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (minutes == current) {
+                                    SalawatiColors.Gold.copy(alpha = 0.16f)
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                            .clickable { onPick(minutes) }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            label,
+                            color = if (minutes == current) {
+                                SalawatiColors.Gold
+                            } else {
+                                SalawatiColors.TextPrimary
+                            },
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (minutes == current) {
+                            Text(
+                                "✓",
+                                color = SalawatiColors.Gold,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    "إلغاء",
+                    color = SalawatiColors.TextSecondary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    )
+}
 
 @Composable
 private fun ReminderTimeRow(
@@ -1675,7 +1814,7 @@ fun SalawatSettingsScreen(
                     )
                     Text(
                         if (settings.salawatSoundUri.isBlank()) {
-                            "صوت جوه التطبيق نفسه بيقول «اللهم صلِّ وسلم وبارك " +
+                            "صوت جوه التطبيق نفسه بيقول «اللهم صلِّ وسلِّم " +
                                 "على نبينا محمد»، من غير ما تختار ملف، " +
                                 "أو اختر صوتاً من ملفاتك يشتغل مكانه"
                         } else {

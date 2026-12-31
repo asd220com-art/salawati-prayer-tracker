@@ -6,7 +6,7 @@ import android.util.Base64
 import java.io.File
 
 /**
- * The app's own built-in sounds (v4.20): the salawat reminder voice and
+ * The app's own built-in sounds (v4.21, recordings ALaa sent himself): the salawat reminder voice and
  * the iqama voice, embedded in the APK itself (see [EmbeddedSoundData])
  * so they play with no file chosen and no internet. Decoded once to a
  * private file; a size check re-decodes if the file was damaged or an
@@ -23,12 +23,12 @@ object EmbeddedSounds {
             SALAWAT -> Triple(
                 EmbeddedSoundData.SALAWAT_B64,
                 EmbeddedSoundData.SALAWAT_BYTES,
-                "zad_salawat_embedded_v1.mp3"
+                "zad_salawat_embedded_v2.mp3"
             )
             IQAMA -> Triple(
                 EmbeddedSoundData.IQAMA_B64,
                 EmbeddedSoundData.IQAMA_BYTES,
-                "zad_iqama_embedded_v1.mp3"
+                "zad_iqama_embedded_v2.mp3"
             )
             else -> return null
         }
