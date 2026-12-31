@@ -49,8 +49,11 @@ object AppUpdate {
         "https://raw.githubusercontent.com/$REPO/main/version.json"
     private const val BUILD_GRADLE_URL =
         "https://raw.githubusercontent.com/$REPO/main/app/build.gradle.kts"
-    private const val NIGHTLY_ZIP_URL =
+    private const val NIGHTLY_BRANCH_ZIP_URL =
         "https://nightly.link/$REPO/workflows/build-apk.yml/main/Salawati-signed-apk.zip"
+    private const val LATEST_RUN_URL =
+        "https://api.github.com/repos/$REPO/actions/workflows/build-apk.yml/runs" +
+            "?branch=main&status=success&per_page=1"
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/$REPO/releases/latest"
 
@@ -169,6 +172,27 @@ object AppUpdate {
     }
 
     /**
+     * Zip URL of the newest successful Actions run. The run-specific
+     * nightly.link URL is used because the branch URL can keep serving the
+     * previous run's artifact from cache for a while after a new build;
+     * the branch URL remains the fallback if the API call fails.
+     */
+    private fun fetchLatestRunZipUrl(): String {
+        return try {
+            val json = JSONObject(fetchText(LATEST_RUN_URL, "application/vnd.github+json"))
+            val runs = json.optJSONArray("workflow_runs")
+            val runId = runs?.optJSONObject(0)?.optLong("id", 0L) ?: 0L
+            if (runId > 0) {
+                "https://nightly.link/$REPO/actions/runs/$runId/Salawati-signed-apk.zip"
+            } else {
+                NIGHTLY_BRANCH_ZIP_URL
+            }
+        } catch (_: Throwable) {
+            NIGHTLY_BRANCH_ZIP_URL
+        }
+    }
+
+    /**
      * Latest available update info. Blocking network call; invoke from a
      * background dispatcher. Throws on network failure so callers can show a
      * retry message instead of a misleading "no new version".
@@ -188,7 +212,7 @@ object AppUpdate {
             } else {
                 ""
             },
-            apkUrl = NIGHTLY_ZIP_URL,
+            apkUrl = fetchLatestRunZipUrl(),
             apkName = "zad-update-${remote.versionName}.zip",
             isZip = true
         )
