@@ -62,8 +62,8 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• تحدي يومي في المسبحة يتجدد ١٢ صباحاً: سهل ٣٠٠ أو متوسط ١٠٠٠ نقطة من إعدادات المسبحة.\n" +
-            "• الأذكار تتجدد ١٢ صباحاً، وعناوين السجل والصلاة ثابتة فوق، وأيقونة جديدة."
+        "• إصلاح رد المساعد بالنت: مفيش كلمة null تاني، ولو النموذج مشغول أو الرد فاضي بيحاول تاني ويقولك السبب بوضوح.\n" +
+            "• اختبار الاتصال في إعدادات المساعد بيجرب سؤالاً صغيراً فعلياً ويعرض رد النموذج."
 
     fun currentVersion(context: Context): String {
         return try {

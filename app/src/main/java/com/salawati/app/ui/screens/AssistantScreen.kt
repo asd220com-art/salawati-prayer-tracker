@@ -217,7 +217,7 @@ fun AssistantScreen(
                             val answer = withContext(Dispatchers.IO) {
                                 askOpenRouter(apiKey, q)
                             }
-                            AssistantReply(answer)
+                            AssistantReply(answer.trim().takeUnless { it.equals("null", true) || it.isBlank() } ?: "الرد وصل فاضي، حاول تسأل تاني.")
                         } catch (e: AssistantOnlineException) {
                             AssistantReply(e.message ?: "حصلت مشكلة في الاتصال، حاول تاني.")
                         }
@@ -569,8 +569,8 @@ private fun AssistantOnlineSettings(
                         status = "بيختبر الاتصال…"
                         scope.launch {
                             status = try {
-                                withContext(Dispatchers.IO) { testOpenRouterKey(k) }
-                                "الاتصال شغال والمفتاح سليم ✓"
+                                val probe = withContext(Dispatchers.IO) { testOpenRouterKey(k) }
+                                "الاتصال شغال والمفتاح سليم ✓ رد النموذج: $probe"
                             } catch (e: AssistantOnlineException) {
                                 e.message ?: "الاتصال ما اشتغلش، حاول تاني."
                             } finally {
@@ -663,46 +663,78 @@ private fun onlineErrorFor(code: Int): AssistantOnlineException = when (code) {
         "المفتاح مش سليم أو اتلغى. راجع المفتاح من أيقونة الترس فوق، أو اعمل مفتاح جديد مجاني."
     )
     429 -> AssistantOnlineException(
-        "الحد المجاني لأسئلة النت خلص دلوقتي (50 سؤال في اليوم للمفتاح المجاني). " +
-            "حاول بكرة، وأسئلة التطبيق شغالة من غير نت زي ما هي."
+        "الحد المجاني لأسئلة النت خلص دلوقتي (50 سؤال في اليوم للمفتاح المجاني) " +
+            "أو النموذج مشغول. حاول بعد شوية أو بكرة، وأسئلة التطبيق شغالة من غير نت زي ما هي."
     )
     402 -> AssistantOnlineException(
         "حساب OpenRouter محتاج رصيد للنماذج المدفوعة، لكن النماذج المجانية شغالة بالمفتاح المجاني. " +
             "راجع حسابك أو حاول تاني بعد شوية."
     )
+    404, 408, 500, 502, 503, 504 -> AssistantOnlineException(
+        "النموذج المجاني مشغول دلوقتي، حاول تسأل تاني بعد شوية."
+    )
     else -> AssistantOnlineException(
-        "خدمة الذكاء ردت بخطأ ($code)، حاول تاني بعد شوية."
+        "خدمة الذكاء ردت بخطأ، حاول تاني بعد شوية."
     )
 }
 
-/** Validates the key against OpenRouter without spending a chat question. */
-private fun testOpenRouterKey(apiKey: String) {
-    val conn = openRouterConnection("/key", apiKey)
-    try {
-        conn.requestMethod = "GET"
-        val code = conn.responseCode
-        if (code !in 200..299) throw onlineErrorFor(code)
-        conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-    } catch (e: IOException) {
-        throw AssistantOnlineException(
-            "مفيش إنترنت دلوقتي أو الاتصال قطع. وصّل النت وحاول تاني."
-        )
-    } finally {
-        conn.disconnect()
+/**
+ * Reads a text field safely. org.json's optString turns a JSON null
+ * into the literal word "null" (the v4.30 bug ALaa saw when a free
+ * reasoning model returned content:null), so never use it directly
+ * on model output. Handles plain strings and content-part arrays.
+ */
+private fun safeJsonText(obj: JSONObject?, field: String): String {
+    if (obj == null || obj.isNull(field)) return ""
+    return when (val v = obj.opt(field)) {
+        is String -> v.trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+        is JSONArray -> buildString {
+            for (i in 0 until v.length()) {
+                val part = v.optJSONObject(i)
+                val t = safeJsonText(part, "text").ifBlank { safeJsonText(part, "content") }
+                if (t.isNotBlank()) {
+                    if (isNotEmpty()) append("\n")
+                    append(t)
+                }
+            }
+        }.trim()
+        else -> ""
     }
 }
 
-/**
- * Asks a free OpenRouter model. Only the user's question itself is
- * sent, never their prayer/adhkar data or profile. The system prompt
- * keeps replies short, Arabic, and inside the app's scope, and makes
- * clear that fatwa belongs to qualified scholars.
- */
-private fun askOpenRouter(apiKey: String, question: String): String {
+/** Extracts the reply text, or "" when the model returned none. */
+private fun extractOnlineReply(raw: String): String {
+    val root = JSONObject(raw)
+    // OpenRouter can return HTTP 200 with an embedded error object.
+    val error = root.optJSONObject("error")
+    if (error != null) {
+        val code = error.optInt("code", 0)
+        if (code != 0) throw onlineErrorFor(code)
+        throw AssistantOnlineException("النموذج المجاني مشغول دلوقتي، حاول تسأل تاني بعد شوية.")
+    }
+    val choice = root.optJSONArray("choices")?.optJSONObject(0)
+    val message = choice?.optJSONObject("message")
+    val content = safeJsonText(message, "content")
+    if (content.isNotBlank()) return content
+    // Some free reasoning models put the answer only in reasoning.
+    // Use it only when it actually reads like an Arabic reply, never
+    // raw English chain-of-thought.
+    val reasoning = safeJsonText(message, "reasoning")
+        .ifBlank { safeJsonText(message, "reasoning_content") }
+    if (reasoning.isNotBlank() && reasoning.any { it in '\u0600'..'\u06FF' }) {
+        return reasoning
+    }
+    return ""
+}
+
+private fun openRouterChat(apiKey: String, model: String, question: String, maxTokens: Int): String {
     val body = JSONObject().apply {
-        put("model", "openrouter/free")
-        put("max_tokens", 600)
+        put("model", model)
+        put("max_tokens", maxTokens)
         put("temperature", 0.4)
+        // Keep reasoning models from spending the whole budget on
+        // hidden thinking and returning content:null.
+        put("reasoning", JSONObject().put("effort", "low").put("exclude", true))
         put(
             "messages",
             JSONArray()
@@ -727,19 +759,38 @@ private fun askOpenRouter(apiKey: String, question: String): String {
         conn.doOutput = true
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
-        if (code !in 200..299) throw onlineErrorFor(code)
-        val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        val content = JSONObject(raw)
-            .optJSONArray("choices")
-            ?.optJSONObject(0)
-            ?.optJSONObject("message")
-            ?.optString("content")
-            .orEmpty()
-            .trim()
-        if (content.isBlank()) {
-            throw AssistantOnlineException("الرد وصل فاضي، حاول تسأل تاني.")
+        if (code !in 200..299) {
+            // Read (and discard) the error body; the user only ever
+            // sees the clear Arabic message for the status code.
+            runCatching { conn.errorStream?.bufferedReader(Charsets.UTF_8)?.readText() }
+            throw onlineErrorFor(code)
         }
-        return content
+        val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        return extractOnlineReply(raw)
+    } finally {
+        conn.disconnect()
+    }
+}
+
+/**
+ * Asks a free OpenRouter model. Only the user's question itself is
+ * sent, never their prayer/adhkar data or profile. The system prompt
+ * keeps replies short, Arabic, and inside the app's scope, and makes
+ * clear that fatwa belongs to qualified scholars.
+ */
+private fun askOpenRouter(apiKey: String, question: String): String {
+    try {
+        val first = openRouterChat(apiKey, "openrouter/free", question, 1500)
+        if (first.isNotBlank()) return first
+        // Empty reply (e.g. reasoning-only model): retry once on a
+        // specific free non-reasoning model before giving up.
+        val retry = openRouterChat(
+            apiKey, "meta-llama/llama-3.3-70b-instruct:free", question, 1500
+        )
+        if (retry.isNotBlank()) return retry
+        throw AssistantOnlineException(
+            "الرد وصل فاضي من النموذج المجاني، حاول تسأل تاني بعد شوية."
+        )
     } catch (e: AssistantOnlineException) {
         throw e
     } catch (e: IOException) {
@@ -749,9 +800,31 @@ private fun askOpenRouter(apiKey: String, question: String): String {
         )
     } catch (e: Exception) {
         throw AssistantOnlineException("حصلت مشكلة وأنا بجيب الرد، حاول تاني.")
+    }
+}
+
+/**
+ * Real connection test: validates the key, then asks one tiny
+ * question so the user knows the whole path works before asking.
+ * Returns the model's short reply. Uses one free question.
+ */
+private fun testOpenRouterKey(apiKey: String): String {
+    val conn = openRouterConnection("/key", apiKey)
+    try {
+        conn.requestMethod = "GET"
+        val code = conn.responseCode
+        if (code !in 200..299) throw onlineErrorFor(code)
+        conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+    } catch (e: AssistantOnlineException) {
+        throw e
+    } catch (e: IOException) {
+        throw AssistantOnlineException(
+            "مفيش إنترنت دلوقتي أو الاتصال قطع. وصّل النت وحاول تاني."
+        )
     } finally {
         conn.disconnect()
     }
+    return askOpenRouter(apiKey, "رد بكلمة واحدة بس: تمام")
 }
 
 @Composable
