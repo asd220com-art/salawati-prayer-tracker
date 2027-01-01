@@ -62,8 +62,8 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• المسبحة اتظبطت: الدائرة في النص ومربعات الأذكار تحتها، و«تم» لما تخلّص وردك.\n" +
-            "• دوس على أي مربع عشان تظبط هدف اليوم، وتقدر تضيف ذكر من عندك باسمه وعدده."
+        "• لو في تحديث جديد هيظهر فوق وانت في أي قائمة جوه البرنامج.\n" +
+            "• المسبحة: العنوان والمجموع ثابتين فوق، وترس شمال فوق لأشكال جديدة للدائرة."
 
     fun currentVersion(context: Context): String {
         return try {
@@ -381,6 +381,8 @@ object UpdateCenter {
     var error by androidx.compose.runtime.mutableStateOf<String?>(null)
         private set
     private var dismissedVersion: String = ""
+    private var dismissedAt: Long = 0L
+    private var lastPeriodicCheck: Long = 0L
     private var currentAppContext: Context? = null
 
     private val scope = kotlinx.coroutines.CoroutineScope(
@@ -399,6 +401,21 @@ object UpdateCenter {
         val last = prefs.getLong("last_update_check", 0L)
         if (System.currentTimeMillis() - last < 5 * 60 * 1000L) return
         prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
+        check(context, manual = false, onMessage = {})
+    }
+
+    /**
+     * While the app stays open (v4.27): re-check about once a minute so a
+     * new version's banner appears over whatever list/page the user is
+     * in, without waiting for a reopen or resume. Skips the fetch while
+     * the banner is already showing or a download is running.
+     */
+    fun checkPeriodic(context: Context) {
+        if (release != null || downloading || checking) return
+        val now = System.currentTimeMillis()
+        if (now - lastPeriodicCheck < 55 * 1000L) return
+        lastPeriodicCheck = now
+        currentAppContext = context.applicationContext
         check(context, manual = false, onMessage = {})
     }
 
@@ -437,7 +454,9 @@ object UpdateCenter {
                             UpdateNotifier.notifyAvailable(appContext, found.version)
                         }
                     }
-                    if (manual || found.version != dismissedVersion) {
+                    val snoozed = found.version == dismissedVersion &&
+                        System.currentTimeMillis() - dismissedAt < 30 * 60 * 1000L
+                    if (manual || !snoozed) {
                         release = found
                         downloadedFile = null
                         needsInstallPermission = false
@@ -531,6 +550,9 @@ object UpdateCenter {
     fun dismiss() {
         if (downloading) return
         dismissedVersion = release?.version ?: ""
+        // Snooze, not forever: the banner returns after 30 minutes (or on
+        // the next app open) so a dismissed update is never lost (v4.27).
+        dismissedAt = System.currentTimeMillis()
         release = null
         downloadedFile = null
         needsInstallPermission = false

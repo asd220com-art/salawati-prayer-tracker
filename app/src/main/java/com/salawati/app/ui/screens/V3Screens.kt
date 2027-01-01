@@ -55,10 +55,16 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -1969,6 +1975,361 @@ private fun AdhkarReader(
 
 /* ------------------------------- Tasbeeh ------------------------------- */
 
+/** Tasbih circle styles (v4.27), chosen from the gear at the top left. */
+private enum class TasbihStyle(val id: String, val label: String) {
+    GOLDEN("golden", "الذهبية"),
+    BEADS("beads", "خرز السبحة"),
+    CRESCENT("crescent", "هلال ونجوم"),
+    OCTAGON("octagon", "زخرفة مثمنة"),
+    WAVE("wave", "نور متدرج"),
+    CALM("calm", "هادية بسيطة");
+
+    companion object {
+        fun fromId(id: String): TasbihStyle =
+            entries.firstOrNull { it.id == id } ?: GOLDEN
+    }
+}
+
+private fun tasbihBg(style: TasbihStyle): List<Color> = when (style) {
+    TasbihStyle.GOLDEN -> listOf(Color(0xFF1A3A75), Color(0xFF0A1836))
+    TasbihStyle.BEADS -> listOf(Color(0xFF2A1A4E), Color(0xFF12082E))
+    TasbihStyle.CRESCENT -> listOf(Color(0xFF0E3A4A), Color(0xFF06222E))
+    TasbihStyle.OCTAGON -> listOf(Color(0xFF0E3D2E), Color(0xFF06231A))
+    TasbihStyle.WAVE -> listOf(Color(0xFF1B2A6E), Color(0xFF0A0F38))
+    TasbihStyle.CALM -> listOf(Color(0xFF22304A), Color(0xFF101A2C))
+}
+
+private fun tasbihAccent(style: TasbihStyle, done: Boolean): Color = when {
+    done -> Color(0xFF3ED598)
+    style == TasbihStyle.BEADS -> Color(0xFFC9A7EB)
+    style == TasbihStyle.CRESCENT -> Color(0xFF7FE3D0)
+    style == TasbihStyle.OCTAGON -> Color(0xFF5EE8B0)
+    style == TasbihStyle.WAVE -> Color(0xFF7FD0FF)
+    style == TasbihStyle.CALM -> Color(0xFFB8C8E0)
+    else -> SalawatiColors.Gold
+}
+
+/** Decorations + progress ring for one tasbih style, drawn on a square canvas. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTasbihStyle(
+    style: TasbihStyle,
+    fraction: Float,
+    done: Boolean
+) {
+    val accent = tasbihAccent(style, done)
+    val r = size.minDimension / 2f
+    val c = Offset(size.width / 2f, size.height / 2f)
+    fun ring(radius: Float, color: Color, width: Float) {
+        drawCircle(color = color, radius = radius, center = c, style = Stroke(width = width))
+    }
+    fun progressArc(radius: Float, width: Float) {
+        drawArc(
+            color = Color.White.copy(alpha = 0.10f),
+            startAngle = -90f, sweepAngle = 360f, useCenter = false,
+            topLeft = Offset(c.x - radius, c.y - radius),
+            size = Size(radius * 2, radius * 2),
+            style = Stroke(width = width, cap = StrokeCap.Round)
+        )
+        if (fraction > 0f) {
+            drawArc(
+                brush = Brush.sweepGradient(
+                    listOf(accent.copy(alpha = 0.55f), accent, accent.copy(alpha = 0.55f))
+                ),
+                startAngle = -90f, sweepAngle = 360f * fraction, useCenter = false,
+                topLeft = Offset(c.x - radius, c.y - radius),
+                size = Size(radius * 2, radius * 2),
+                style = Stroke(width = width, cap = StrokeCap.Round)
+            )
+        }
+    }
+    when (style) {
+        TasbihStyle.GOLDEN -> progressArc(r * 0.92f, r * 0.045f)
+        TasbihStyle.CALM -> {
+            ring(r * 0.97f, accent.copy(alpha = 0.35f), r * 0.012f)
+            progressArc(r * 0.88f, r * 0.028f)
+        }
+        TasbihStyle.BEADS -> {
+            // A ring of prayer beads; beads light up with the day's progress.
+            val beads = 36
+            val lit = (fraction * beads).toInt().coerceIn(0, beads)
+            for (i in 0 until beads) {
+                val a = -PI / 2 + 2 * PI * i / beads
+                val p = Offset(
+                    c.x + (r * 0.90f * cos(a)).toFloat(),
+                    c.y + (r * 0.90f * sin(a)).toFloat()
+                )
+                drawCircle(
+                    color = if (i < lit) accent else Color.White.copy(alpha = 0.16f),
+                    radius = r * 0.052f, center = p
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = if (i < lit) 0.55f else 0.10f),
+                    radius = r * 0.018f,
+                    center = Offset(p.x - r * 0.016f, p.y - r * 0.016f)
+                )
+            }
+            ring(r * 0.78f, accent.copy(alpha = 0.4f), r * 0.014f)
+        }
+        TasbihStyle.CRESCENT -> {
+            progressArc(r * 0.92f, r * 0.04f)
+            // Crescent near the top, cut out by an offset disc of bg tone.
+            val moonC = Offset(c.x, c.y - r * 0.62f)
+            drawCircle(color = accent, radius = r * 0.16f, center = moonC)
+            drawCircle(
+                color = tasbihBg(style)[0], radius = r * 0.14f,
+                center = Offset(moonC.x + r * 0.08f, moonC.y - r * 0.04f)
+            )
+            // Stars scattered on the ring.
+            val starAngles = listOf(20.0, 70.0, 130.0, 200.0, 250.0, 320.0)
+            starAngles.forEach { deg ->
+                val a = deg * PI / 180.0
+                val p = Offset(
+                    c.x + (r * 0.76f * cos(a)).toFloat(),
+                    c.y + (r * 0.76f * sin(a)).toFloat()
+                )
+                drawCircle(color = Color(0xFFFFE9A8), radius = r * 0.022f, center = p)
+                drawLine(
+                    Color(0xFFFFE9A8).copy(alpha = 0.7f),
+                    Offset(p.x - r * 0.05f, p.y), Offset(p.x + r * 0.05f, p.y),
+                    strokeWidth = r * 0.012f, cap = StrokeCap.Round
+                )
+                drawLine(
+                    Color(0xFFFFE9A8).copy(alpha = 0.7f),
+                    Offset(p.x, p.y - r * 0.05f), Offset(p.x, p.y + r * 0.05f),
+                    strokeWidth = r * 0.012f, cap = StrokeCap.Round
+                )
+            }
+        }
+        TasbihStyle.OCTAGON -> {
+            fun octagon(radius: Float, color: Color, width: Float) {
+                val path = Path()
+                for (i in 0 until 8) {
+                    val a = PI / 8 + 2 * PI * i / 8
+                    val x = c.x + (radius * cos(a)).toFloat()
+                    val y = c.y + (radius * sin(a)).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                drawPath(path, color = color, style = Stroke(width = width))
+            }
+            octagon(r * 0.98f, accent.copy(alpha = 0.85f), r * 0.03f)
+            octagon(r * 0.88f, accent.copy(alpha = 0.4f), r * 0.016f)
+            for (i in 0 until 8) {
+                val a = PI / 8 + 2 * PI * i / 8
+                drawCircle(
+                    color = accent, radius = r * 0.028f,
+                    center = Offset(
+                        c.x + (r * 0.93f * cos(a)).toFloat(),
+                        c.y + (r * 0.93f * sin(a)).toFloat()
+                    )
+                )
+            }
+            progressArc(r * 0.80f, r * 0.04f)
+        }
+        TasbihStyle.WAVE -> {
+            // Concentric glowing waves in a cyan-to-violet sweep.
+            val waveColors = listOf(
+                Color(0xFF7FD0FF), Color(0xFF6E8CFF),
+                Color(0xFFB07FFF), Color(0xFFFF8FD0)
+            )
+            waveColors.forEachIndexed { i, col ->
+                drawArc(
+                    color = col.copy(alpha = 0.30f + 0.14f * i),
+                    startAngle = -90f + i * 35f, sweepAngle = 300f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - r * (0.98f - i * 0.07f), c.y - r * (0.98f - i * 0.07f)),
+                    size = Size(r * 2 * (0.98f - i * 0.07f), r * 2 * (0.98f - i * 0.07f)),
+                    style = Stroke(width = r * 0.035f, cap = StrokeCap.Round)
+                )
+            }
+            progressArc(r * 0.76f, r * 0.045f)
+        }
+    }
+}
+
+@Composable
+private fun TasbihCircle(
+    style: TasbihStyle,
+    fraction: Float,
+    done: Boolean,
+    label: String,
+    count: Int,
+    goal: Int,
+    onTap: () -> Unit
+) {
+    val accent = tasbihAccent(style, done)
+    Box(
+        modifier = Modifier
+            .size(228.dp)
+            .shadow(
+                20.dp, CircleShape,
+                ambientColor = accent.copy(alpha = 0.55f),
+                spotColor = accent.copy(alpha = 0.65f)
+            )
+            .clip(CircleShape)
+            .background(Brush.radialGradient(tasbihBg(style)))
+            .border(2.5.dp, accent.copy(alpha = 0.8f), CircleShape)
+            .clickable { onTap() },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(216.dp)) {
+            drawTasbihStyle(style, fraction, done)
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 34.dp)
+        ) {
+            Text(
+                label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = SalawatiColors.TextPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "$count",
+                fontSize = 56.sp,
+                lineHeight = 60.sp,
+                fontWeight = FontWeight.Black,
+                color = accent
+            )
+            Text(
+                if (done) "✓ تم ورد اليوم — اضغط للزيادة"
+                else "هدف اليوم $goal — اضغط للعدّ",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = SalawatiColors.TextSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/** Small live preview of a style for the settings picker. */
+@Composable
+private fun TasbihStylePreview(style: TasbihStyle, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = if (selected) 0.10f else 0.04f))
+            .border(
+                if (selected) 2.dp else 1.dp,
+                if (selected) SalawatiColors.Gold else Color(0xFF3D5A94),
+                RoundedCornerShape(18.dp)
+            )
+            .clickable { onClick() }
+            .padding(vertical = 10.dp, horizontal = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(74.dp)
+                .clip(CircleShape)
+                .background(Brush.radialGradient(tasbihBg(style)))
+                .border(1.5.dp, tasbihAccent(style, false).copy(alpha = 0.8f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(70.dp)) {
+                drawTasbihStyle(style, 0.65f, false)
+            }
+            Text(
+                "33",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Black,
+                color = tasbihAccent(style, false)
+            )
+        }
+        Spacer(modifier = Modifier.height(7.dp))
+        Text(
+            style.label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = if (selected) SalawatiColors.Gold else SalawatiColors.TextPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+        if (selected) {
+            Text(
+                "✓ المختار",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF3ED598)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TasbihSettingsDialog(
+    style: TasbihStyle,
+    vibrationEnabled: Boolean,
+    onSelectStyle: (TasbihStyle) -> Unit,
+    onSetVibration: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF10244D),
+        title = {
+            Text(
+                "إعدادات المسبحة",
+                fontWeight = FontWeight.Black,
+                color = SalawatiColors.TextPrimary
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "شكل المسبحة",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = SalawatiColors.Gold
+                )
+                TasbihStyle.entries.chunked(3).forEach { rowStyles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowStyles.forEach { s ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                TasbihStylePreview(
+                                    style = s,
+                                    selected = s == style,
+                                    onClick = { onSelectStyle(s) }
+                                )
+                            }
+                        }
+                        repeat(3 - rowStyles.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+                ToggleRow3D(
+                    title = "اهتزاز العدّ",
+                    subtitle = "اهتزاز خفيف مع كل عدّة، وأطول عند إتمام الورد",
+                    checked = vibrationEnabled,
+                    onCheckedChange = onSetVibration
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    "تمام",
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.Gold
+                )
+            }
+        }
+    )
+}
+
+
+
 /** One tile on the tasbih grid: a built-in formula or a user-added dhikr. */
 private data class TasbihItem(val id: String, val label: String, val custom: Boolean)
 
@@ -2022,7 +2383,8 @@ fun TasbeehScreen(
     onSetTarget: (String, Int) -> Unit,
     onAddCustom: (String, Int) -> String,
     onDeleteCustom: (String) -> Unit,
-    onResetToday: (String) -> Unit
+    onResetToday: (String) -> Unit,
+    onUpdateSettings: ((com.salawati.app.model.AppSettings) -> com.salawati.app.model.AppSettings) -> Unit
 ) {
     val context = LocalContext.current
     val settings = state.settings
@@ -2042,106 +2404,68 @@ fun TasbeehScreen(
 
     var dialogItem by remember { mutableStateOf<TasbihItem?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showTasbihSettings by remember { mutableStateOf(false) }
+    val tasbihStyle = TasbihStyle.fromId(settings.tasbihStyle)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberSessionScrollState("tasbeeh"))
-            .padding(horizontal = 15.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 15.dp, vertical = 12.dp)
     ) {
-        // «المسبحة» at the top right (start side in RTL).
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-            ScreenHeader3D("المسبحة", "مجموع اليوم: $todayTotal ذكرًا")
-        }
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // Counting circle in the middle of the page.
-        Box(
-            modifier = Modifier
-                .size(228.dp)
-                .shadow(
-                    20.dp, CircleShape,
-                    ambientColor = SalawatiColors.GoldDeep.copy(alpha = 0.65f),
-                    spotColor = SalawatiColors.GoldDeep.copy(alpha = 0.75f)
-                )
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(Color(0xFF1A3A75), Color(0xFF0A1836))
+        // Fixed header (v4.27): «المسبحة» + today's total stay at the top
+        // right while the tiles scroll under them; the settings gear sits
+        // at the top left (end side in RTL).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                ScreenHeader3D("المسبحة", "مجموع اليوم: $todayTotal ذكرًا")
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(Color(0xFF3D66B5), Color(0xFF16336E), Color(0xFF081A3E))
+                        )
                     )
-                )
-                .border(
-                    2.5.dp,
-                    if (selectedDone) Color(0xFF3ED598)
-                    else SalawatiColors.Gold.copy(alpha = 0.8f),
-                    CircleShape
-                )
-                .clickable {
-                    onIncrementDhikr(selected.id)
+                    .border(1.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
+                    .clickable { showTasbihSettings = true },
+                contentAlignment = Alignment.Center
+            ) {
+                DrawnIcon(DrawnKind.GEAR, modifier = Modifier.size(28.dp))
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberSessionScrollState("tasbeeh")),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Counting circle in the middle of the page, in the chosen style.
+        TasbihCircle(
+            style = tasbihStyle,
+            fraction = (selectedCount.toFloat() / selectedGoal).coerceIn(0f, 1f),
+            done = selectedDone,
+            label = selected.label,
+            count = selectedCount,
+            goal = selectedGoal,
+            onTap = {
+                onIncrementDhikr(selected.id)
+                if (settings.tasbihVibrationEnabled) {
                     if (selectedCount + 1 == selectedGoal) {
                         vibrate(context, 220)
                     } else {
                         vibrate(context, 18)
                     }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.size(212.dp)) {
-                drawArc(
-                    color = Color.White.copy(alpha = 0.10f),
-                    startAngle = -90f, sweepAngle = 360f, useCenter = false,
-                    style = Stroke(width = 10f, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        if (selectedDone) {
-                            listOf(Color(0xFF1E9E6A), Color(0xFF3ED598), Color(0xFF1E9E6A))
-                        } else {
-                            listOf(
-                                SalawatiColors.GoldDeep,
-                                SalawatiColors.GoldLight,
-                                SalawatiColors.GoldDeep
-                            )
-                        }
-                    ),
-                    startAngle = -90f,
-                    sweepAngle = 360f *
-                        (selectedCount.toFloat() / selectedGoal).coerceIn(0f, 1f),
-                    useCenter = false,
-                    style = Stroke(width = 10f, cap = StrokeCap.Round)
-                )
+                }
             }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 26.dp)
-            ) {
-                Text(
-                    selected.label,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = SalawatiColors.TextPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    "$selectedCount",
-                    fontSize = 56.sp,
-                    lineHeight = 60.sp,
-                    fontWeight = FontWeight.Black,
-                    color = if (selectedDone) Color(0xFF3ED598) else SalawatiColors.Gold
-                )
-                Text(
-                    if (selectedDone) "✓ تم ورد اليوم — اضغط للزيادة"
-                    else "هدف اليوم $selectedGoal — اضغط للعدّ",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SalawatiColors.TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
+        )
         Spacer(modifier = Modifier.height(20.dp))
 
         // Adhkar grid under the circle, tiles side by side.
@@ -2310,6 +2634,21 @@ fun TasbeehScreen(
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+
+    if (showTasbihSettings) {
+        TasbihSettingsDialog(
+            style = tasbihStyle,
+            vibrationEnabled = settings.tasbihVibrationEnabled,
+            onSelectStyle = { chosen ->
+                onUpdateSettings { it.copy(tasbihStyle = chosen.id) }
+            },
+            onSetVibration = { enabled ->
+                onUpdateSettings { it.copy(tasbihVibrationEnabled = enabled) }
+            },
+            onDismiss = { showTasbihSettings = false }
+        )
     }
 
     // Tapping a tile: daily goal + start counting, neither is lost.

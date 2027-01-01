@@ -319,7 +319,10 @@ data class AppSettings(
     // ids and custom dhikr ids alike) and the user's own added adhkar.
     // Missing goal = the old default of 33.
     val tasbihTargets: Map<String, Int> = emptyMap(),
-    val customTasbihDhikr: List<CustomDhikr> = emptyList()
+    val customTasbihDhikr: List<CustomDhikr> = emptyList(),
+    // v4.27 (additive): chosen tasbih circle style id + tap vibration.
+    val tasbihStyle: String = "golden",
+    val tasbihVibrationEnabled: Boolean = true
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 

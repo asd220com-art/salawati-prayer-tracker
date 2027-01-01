@@ -170,12 +170,23 @@ class MainActivity : ComponentActivity() {
                         patternPercent = state.settings.backgroundPatternPercent
                     ) {
                         if (!state.settings.onboardingDone) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                AnimatedVisibility(
+                                    visible = UpdateCenter.release != null,
+                                    enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                                    exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                                ) {
+                                    UpdateTopBanner(onMessage = vm::showToast)
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
                             OnboardingScreen(
                                 accentColor = accentColor,
                                 onContinueGuest = vm::completeOnboarding,
                                 onGoogleSignedIn = vm::onGoogleSignedIn,
                                 onShowToast = vm::showToast
                             )
+                                }
+                            }
                         } else {
                             SalawatiApp(
                                 vm = vm,
@@ -285,8 +296,16 @@ private fun SalawatiApp(
         }
     }
 
-    // Automatic update check on app open (throttled inside UpdateCenter).
-    LaunchedEffect(Unit) { UpdateCenter.checkOnOpen(context) }
+    // Automatic update check on app open (throttled inside UpdateCenter),
+    // then about once a minute while the app stays open, so the banner
+    // appears over any list/page the user is in (v4.27).
+    LaunchedEffect(Unit) {
+        UpdateCenter.checkOnOpen(context)
+        while (true) {
+            delay(60_000)
+            UpdateCenter.checkPeriodic(context)
+        }
+    }
 
     LaunchedEffect(state.toastMessage) {
         if (state.toastMessage != null) {
@@ -566,7 +585,8 @@ private fun SalawatiApp(
                             onSetTarget = { id, target -> vm.setTasbihTarget(id, target) },
                             onAddCustom = { name, target -> vm.addCustomDhikr(name, target) },
                             onDeleteCustom = { vm.deleteCustomDhikr(it) },
-                            onResetToday = { vm.resetDhikrToday(it) }
+                            onResetToday = { vm.resetDhikrToday(it) },
+                            onUpdateSettings = vm::updateSettings
                         )
                         AppTab.STATS -> StatsV3Screen(
                             state = state,

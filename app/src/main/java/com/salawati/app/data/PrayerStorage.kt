@@ -162,6 +162,8 @@ class PrayerStorage(context: Context) {
                 customDhikrArr.put(dObj)
             }
             st.put("customTasbihDhikr", customDhikrArr)
+            st.put("tasbihStyle", p.settings.tasbihStyle)
+            st.put("tasbihVibrationEnabled", p.settings.tasbihVibrationEnabled)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -287,6 +289,10 @@ class PrayerStorage(context: Context) {
                             .filterValues { it > 0 },
                         customTasbihDhikr = parseCustomDhikr(
                             stObj.optJSONArray("customTasbihDhikr")
+                        ),
+                        tasbihStyle = stObj.optString("tasbihStyle", "golden"),
+                        tasbihVibrationEnabled = stObj.optBoolean(
+                            "tasbihVibrationEnabled", true
                         )
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))
