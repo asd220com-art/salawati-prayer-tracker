@@ -328,7 +328,11 @@ data class AppSettings(
     // the cycle, and whether the cycle was finished (points granted once).
     val tasbihChallengeStartMillis: Long = 0L,
     val tasbihChallengeCounts: Map<String, Int> = emptyMap(),
-    val tasbihChallengeCompleted: Boolean = false
+    val tasbihChallengeCompleted: Boolean = false,
+    // v4.29 (additive): which challenge in the rotating series the
+    // current cycle is. Missing in old data = 0, the first challenge,
+    // so a cycle already running from v4.28 keeps its progress.
+    val tasbihChallengeIndex: Int = 0
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 
@@ -375,26 +379,18 @@ enum class DhikrFormula(val id: String, val label: String) {
 }
 
 /**
- * The tasbih challenge (v4.28): one 3-day cycle, renewed from zero when
- * the cycle ends unfinished, worth [POINTS] once when finished in time.
- * First challenge (ALaa): 1000 each of subhan / istighfar / hamd / takbir.
- * Kept as a definition list so later challenges can be added.
+ * One tasbih challenge definition (v4.29): a named set of adhkar with
+ * target counts for one 3-day cycle. Points equal the total count —
+ * one point per tasbiha, as in the first challenge (4000 = 4000).
  */
-object TasbihChallenge {
-    const val ID = "first_4000"
-    const val TITLE = "تحدي الثلاثة أيام"
-    const val POINTS = 4000
-    const val DURATION_MILLIS: Long = 3L * 24 * 60 * 60 * 1000
-
+data class TasbihChallengeDef(
+    val id: String,
+    val title: String,
     /** formula -> target count inside one cycle. */
-    val items: List<Pair<DhikrFormula, Int>> = listOf(
-        DhikrFormula.SUBHAN to 1000,
-        DhikrFormula.ISTIGHFAR to 1000,
-        DhikrFormula.HAMD to 1000,
-        DhikrFormula.TAKBIR to 1000
-    )
-
+    val items: List<Pair<DhikrFormula, Int>>
+) {
     val totalTarget: Int get() = items.sumOf { it.second }
+    val points: Int get() = totalTarget
 
     fun targetFor(formulaId: String): Int =
         items.firstOrNull { it.first.id == formulaId }?.second ?: 0
@@ -407,6 +403,81 @@ object TasbihChallenge {
         items.firstOrNull { (formula, target) ->
             (counts[formula.id] ?: 0) < target
         }?.first ?: items.last().first
+}
+
+/**
+ * The rotating tasbih challenges (v4.28 first, series in v4.29): one
+ * 3-day cycle each, in order, wrapping back to the first after the
+ * last. A cycle that ends unfinished restarts the next challenge from
+ * zero with no points; finishing in time grants its points once.
+ * The first entry is the v4.28 challenge unchanged (same id, so its
+ * points grant key and a running cycle's progress carry over).
+ */
+object TasbihChallenges {
+    const val DURATION_MILLIS: Long = 3L * 24 * 60 * 60 * 1000
+
+    val all: List<TasbihChallengeDef> = listOf(
+        TasbihChallengeDef(
+            id = "first_4000",
+            title = "تحدي الأذكار الأربعة",
+            items = listOf(
+                DhikrFormula.SUBHAN to 1000,
+                DhikrFormula.ISTIGHFAR to 1000,
+                DhikrFormula.HAMD to 1000,
+                DhikrFormula.TAKBIR to 1000
+            )
+        ),
+        TasbihChallengeDef(
+            id = "salawat_4000",
+            title = "تحدي الصلاة على النبي ﷺ",
+            items = listOf(
+                DhikrFormula.SALAWAT to 3000,
+                DhikrFormula.ISTIGHFAR to 1000
+            )
+        ),
+        TasbihChallengeDef(
+            id = "tawhid_4000",
+            title = "تحدي التوحيد",
+            items = listOf(
+                DhikrFormula.LAILAHA to 2000,
+                DhikrFormula.SUBHAN_WABIHAMDIHI to 1000,
+                DhikrFormula.HAWQALA to 1000
+            )
+        ),
+        TasbihChallengeDef(
+            id = "hamd_4000",
+            title = "تحدي الحمد والشكر",
+            items = listOf(
+                DhikrFormula.HAMD to 2000,
+                DhikrFormula.SUBHAN to 1000,
+                DhikrFormula.TAKBIR to 1000
+            )
+        ),
+        TasbihChallengeDef(
+            id = "istighfar_4000",
+            title = "تحدي الاستغفار",
+            items = listOf(
+                DhikrFormula.ISTIGHFAR to 3000,
+                DhikrFormula.SALAWAT to 1000
+            )
+        ),
+        TasbihChallengeDef(
+            id = "baqiyat_4000",
+            title = "تحدي الباقيات الصالحات",
+            items = listOf(
+                DhikrFormula.SUBHAN to 1000,
+                DhikrFormula.HAMD to 1000,
+                DhikrFormula.LAILAHA to 1000,
+                DhikrFormula.TAKBIR to 1000
+            )
+        )
+    )
+
+    fun forIndex(index: Int): TasbihChallengeDef =
+        all[((index % all.size) + all.size) % all.size]
+
+    fun nextIndex(index: Int): Int =
+        (((index + 1) % all.size) + all.size) % all.size
 }
 
 data class PrayerCounts(

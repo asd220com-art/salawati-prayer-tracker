@@ -269,24 +269,41 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * v4.28: start the tasbih challenge cycle on first sight, and renew
-     * it from zero once its 3 days pass — finished or not. An unfinished
-     * expired cycle earns nothing; a finished one already took its points
-     * and the next cycle starts here. Safe to call on every screen open.
+     * v4.28/v4.29: start the tasbih challenge cycle on first sight, and
+     * when its 3 days pass move to the next challenge in the rotating
+     * series from zero — finished or not. An unfinished expired cycle
+     * earns nothing; a finished one already took its points. Cycles
+     * skipped while away advance the series by that many steps and keep
+     * the 3-day schedule aligned. A cycle running from v4.28 has index
+     * 0 (the first challenge), so its progress is untouched. Safe to
+     * call on every screen open.
      */
     fun ensureTasbihChallenge() {
         val now = System.currentTimeMillis()
         val st = _state.value.settings
         val start = st.tasbihChallengeStartMillis
-        val expired = start > 0L &&
-            now >= start + com.salawati.app.model.TasbihChallenge.DURATION_MILLIS
-        if (start > 0L && start <= now && !expired) return
+        val duration = com.salawati.app.model.TasbihChallenges.DURATION_MILLIS
+        if (start > 0L && start <= now && now < start + duration) return
+        val elapsedCycles = if (start > 0L && start <= now) {
+            ((now - start) / duration).toInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+        val series = com.salawati.app.model.TasbihChallenges
+        var newIndex = st.tasbihChallengeIndex
+        repeat(elapsedCycles) { newIndex = series.nextIndex(newIndex) }
+        val newStart = if (elapsedCycles > 0) {
+            start + elapsedCycles * duration
+        } else {
+            now
+        }
         _state.update { cur ->
             cur.copy(
                 settings = cur.settings.copy(
-                    tasbihChallengeStartMillis = now,
+                    tasbihChallengeStartMillis = newStart,
                     tasbihChallengeCounts = emptyMap(),
-                    tasbihChallengeCompleted = false
+                    tasbihChallengeCompleted = false,
+                    tasbihChallengeIndex = newIndex
                 )
             )
         }
@@ -294,15 +311,17 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * v4.28: one tap counted toward the challenge. Challenge counts are
-     * separate from today's wird (daily goals and «تم» are untouched);
-     * the tap is also logged in dhikrCounts under "challenge:<id>" so
-     * statistics include it without double-counting points. Finishing
-     * all four inside the cycle grants the points exactly once.
+     * v4.28/v4.29: one tap counted toward the current challenge in the
+     * series. Challenge counts are separate from today's wird (daily
+     * goals and «تم» are untouched); the tap is also logged in
+     * dhikrCounts under "challenge:<id>" so statistics include it
+     * without double-counting points. Finishing the whole challenge
+     * inside its cycle grants its points exactly once.
      */
     fun incrementTasbihChallenge(formulaId: String) {
         ensureTasbihChallenge()
-        val challenge = com.salawati.app.model.TasbihChallenge
+        val challenge = com.salawati.app.model.TasbihChallenges
+            .forIndex(_state.value.settings.tasbihChallengeIndex)
         val target = challenge.targetFor(formulaId)
         if (target <= 0) return
         val before = _state.value.settings
@@ -333,15 +352,16 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         persist()
         if (justCompleted) {
             val granted = grantBonusXp(
-                "tasbih-challenge:${challenge.ID}:" +
+                "tasbih-challenge:${challenge.id}:" +
                     _state.value.settings.tasbihChallengeStartMillis,
-                challenge.POINTS
+                challenge.points
             )
             showToast(
                 if (granted > 0) {
-                    "ما شاء الله! أتممت التحدي (+${challenge.POINTS} نقطة) ✓ تم"
+                    "ما شاء الله! أتممت ${challenge.title} " +
+                        "(+${challenge.points} نقطة) ✓ تم"
                 } else {
-                    "ما شاء الله! أتممت التحدي ✓ تم"
+                    "ما شاء الله! أتممت ${challenge.title} ✓ تم"
                 }
             )
         } else if (finishedFormula) {

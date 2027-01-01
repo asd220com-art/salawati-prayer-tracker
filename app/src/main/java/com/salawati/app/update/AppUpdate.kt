@@ -62,8 +62,8 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• أول تحدي مسبحة: ١٠٠٠ من كل ذكر من أربعة في ٣ أيام، وإتمامه بـ٤٠٠٠ نقطة.\n" +
-            "• مربع التحدي تحت مربعات الأذكار بلون مختلف، واختياره يلوّن الدائرة بلونه."
+        "• تحديات مسبحة جديدة بنفس الفكرة: ٦ تحديات تتناوب كل ٣ أيام، كل تحدي ٤٠٠٠ عدّة بـ٤٠٠٠ نقطة.\n" +
+            "• لكل تحدي اسم ولون مختلف يلوّن الدائرة، واسم التحدي التالي ظاهر في المربع."
 
     fun currentVersion(context: Context): String {
         return try {

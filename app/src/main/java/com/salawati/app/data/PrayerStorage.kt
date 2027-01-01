@@ -172,6 +172,7 @@ class PrayerStorage(context: Context) {
             }
             st.put("tasbihChallengeCounts", challengeObj)
             st.put("tasbihChallengeCompleted", p.settings.tasbihChallengeCompleted)
+            st.put("tasbihChallengeIndex", p.settings.tasbihChallengeIndex)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -310,7 +311,10 @@ class PrayerStorage(context: Context) {
                         ).filterValues { it > 0 },
                         tasbihChallengeCompleted = stObj.optBoolean(
                             "tasbihChallengeCompleted", false
-                        )
+                        ),
+                        tasbihChallengeIndex = stObj.optInt(
+                            "tasbihChallengeIndex", 0
+                        ).coerceAtLeast(0)
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))
                     AppPayload(
