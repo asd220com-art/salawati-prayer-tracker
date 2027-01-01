@@ -302,7 +302,11 @@ private fun SalawatiApp(
     LaunchedEffect(Unit) {
         UpdateCenter.checkOnOpen(context)
         while (true) {
-            delay(60_000)
+            delay(30_000)
+            // Midnight while the app stays open (v4.30): today's wird
+            // and the daily challenge renew at 12am without reopening.
+            vm.refreshTodayIfNeeded()
+            vm.ensureDailyChallenge()
             UpdateCenter.checkPeriodic(context)
         }
     }
@@ -588,7 +592,10 @@ private fun SalawatiApp(
                             onResetToday = { vm.resetDhikrToday(it) },
                             onUpdateSettings = vm::updateSettings,
                             onEnsureChallenge = vm::ensureTasbihChallenge,
-                            onIncrementChallenge = { vm.incrementTasbihChallenge(it) }
+                            onIncrementChallenge = { vm.incrementTasbihChallenge(it) },
+                            onEnsureDailyChallenge = vm::ensureDailyChallenge,
+                            onIncrementDailyChallenge = { vm.incrementDailyChallenge(it) },
+                            onSetDailyLevel = { vm.setDailyChallengeLevel(it) }
                         )
                         AppTab.STATS -> StatsV3Screen(
                             state = state,

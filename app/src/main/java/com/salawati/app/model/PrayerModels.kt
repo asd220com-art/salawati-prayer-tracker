@@ -332,7 +332,16 @@ data class AppSettings(
     // v4.29 (additive): which challenge in the rotating series the
     // current cycle is. Missing in old data = 0, the first challenge,
     // so a cycle already running from v4.28 keeps its progress.
-    val tasbihChallengeIndex: Int = 0
+    val tasbihChallengeIndex: Int = 0,
+    // v4.30 (additive): daily tasbih challenge. Level chosen in tasbih
+    // settings ("easy" 300 / "medium" 1000), the date key its counts
+    // belong to ("" = not started; a new day resets them at midnight),
+    // per-formula counts for that day, and points already granted that
+    // day so switching level mid-day never pays twice.
+    val tasbihDailyChallengeLevel: String = "easy",
+    val tasbihDailyChallengeDate: String = "",
+    val tasbihDailyChallengeCounts: Map<String, Int> = emptyMap(),
+    val tasbihDailyChallengeGrantedPoints: Int = 0
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 
@@ -478,6 +487,106 @@ object TasbihChallenges {
 
     fun nextIndex(index: Int): Int =
         (((index + 1) % all.size) + all.size) % all.size
+}
+
+/**
+ * The daily tasbih challenge (v4.30): renews every day at midnight,
+ * easy (300 counts = 300 points) or medium (1000 = 1000) as chosen in
+ * tasbih settings. The adhkar rotate by day so it is not the same
+ * every day. Unfinished at midnight it restarts from zero with no
+ * points; finishing grants its points once that day.
+ */
+object TasbihDailyChallenge {
+    const val LEVEL_EASY = "easy"
+    const val LEVEL_MEDIUM = "medium"
+
+    private val easyVariants: List<TasbihChallengeDef> = listOf(
+        TasbihChallengeDef(
+            id = "daily_easy_1",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.SUBHAN_WABIHAMDIHI to 100,
+                DhikrFormula.ISTIGHFAR to 100,
+                DhikrFormula.SALAWAT to 100
+            )
+        ),
+        TasbihChallengeDef(
+            id = "daily_easy_2",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.SUBHAN to 100,
+                DhikrFormula.HAMD to 100,
+                DhikrFormula.TAKBIR to 100
+            )
+        ),
+        TasbihChallengeDef(
+            id = "daily_easy_3",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.LAILAHA to 100,
+                DhikrFormula.HAWQALA to 100,
+                DhikrFormula.ISTIGHFAR to 100
+            )
+        ),
+        TasbihChallengeDef(
+            id = "daily_easy_4",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.SALAWAT to 100,
+                DhikrFormula.HAMD to 100,
+                DhikrFormula.SUBHAN_WABIHAMDIHI to 100
+            )
+        )
+    )
+
+    private val mediumVariants: List<TasbihChallengeDef> = listOf(
+        TasbihChallengeDef(
+            id = "daily_medium_1",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.SUBHAN_WABIHAMDIHI to 300,
+                DhikrFormula.ISTIGHFAR to 300,
+                DhikrFormula.SALAWAT to 400
+            )
+        ),
+        TasbihChallengeDef(
+            id = "daily_medium_2",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.SUBHAN to 300,
+                DhikrFormula.HAMD to 300,
+                DhikrFormula.TAKBIR to 400
+            )
+        ),
+        TasbihChallengeDef(
+            id = "daily_medium_3",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.LAILAHA to 400,
+                DhikrFormula.ISTIGHFAR to 300,
+                DhikrFormula.HAWQALA to 300
+            )
+        ),
+        TasbihChallengeDef(
+            id = "daily_medium_4",
+            title = "التحدي اليومي",
+            items = listOf(
+                DhikrFormula.SALAWAT to 400,
+                DhikrFormula.HAMD to 300,
+                DhikrFormula.SUBHAN_WABIHAMDIHI to 300
+            )
+        )
+    )
+
+    /** Today's challenge for [level]; variants rotate by day of year. */
+    fun forDay(level: String, dayOfYear: Int): TasbihChallengeDef {
+        val variants = if (level == LEVEL_MEDIUM) mediumVariants else easyVariants
+        val index = ((dayOfYear % variants.size) + variants.size) % variants.size
+        return variants[index]
+    }
+
+    fun levelLabel(level: String): String =
+        if (level == LEVEL_MEDIUM) "متوسط" else "سهل"
 }
 
 data class PrayerCounts(

@@ -173,6 +173,18 @@ class PrayerStorage(context: Context) {
             st.put("tasbihChallengeCounts", challengeObj)
             st.put("tasbihChallengeCompleted", p.settings.tasbihChallengeCompleted)
             st.put("tasbihChallengeIndex", p.settings.tasbihChallengeIndex)
+            // v4.30 daily tasbih challenge.
+            st.put("tasbihDailyChallengeLevel", p.settings.tasbihDailyChallengeLevel)
+            st.put("tasbihDailyChallengeDate", p.settings.tasbihDailyChallengeDate)
+            val dailyChallengeObj = JSONObject()
+            p.settings.tasbihDailyChallengeCounts.forEach { (k, v) ->
+                if (v > 0) dailyChallengeObj.put(k, v)
+            }
+            st.put("tasbihDailyChallengeCounts", dailyChallengeObj)
+            st.put(
+                "tasbihDailyChallengeGrantedPoints",
+                p.settings.tasbihDailyChallengeGrantedPoints
+            )
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -314,6 +326,18 @@ class PrayerStorage(context: Context) {
                         ),
                         tasbihChallengeIndex = stObj.optInt(
                             "tasbihChallengeIndex", 0
+                        ).coerceAtLeast(0),
+                        tasbihDailyChallengeLevel = stObj.optString(
+                            "tasbihDailyChallengeLevel", "easy"
+                        ).let { if (it == "medium") "medium" else "easy" },
+                        tasbihDailyChallengeDate = stObj.optString(
+                            "tasbihDailyChallengeDate", ""
+                        ),
+                        tasbihDailyChallengeCounts = jsonToIntMap(
+                            stObj.optJSONObject("tasbihDailyChallengeCounts")
+                        ).filterValues { it > 0 },
+                        tasbihDailyChallengeGrantedPoints = stObj.optInt(
+                            "tasbihDailyChallengeGrantedPoints", 0
                         ).coerceAtLeast(0)
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))

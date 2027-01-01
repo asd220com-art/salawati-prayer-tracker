@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +14,8 @@ android {
         applicationId = "com.salawati.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 35
-        versionName = "4.29.0"
+        versionCode = 36
+        versionName = "4.30.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -61,6 +63,38 @@ android {
         }
     }
 }
+
+// Launcher icon (v4.30): ALaa's chosen artwork (gold «زاد», crescent
+// and lit mosque on royal navy). The snapshot push is text-only, so
+// the foreground PNG (the picture itself, inset into the adaptive
+// safe zone on transparency) travels Base64 in app/icon/ and is
+// decoded here at build time into a generated resource. Legacy
+// mipmaps for pre-adaptive devices come from the same bytes.
+val zadIconResDir = layout.buildDirectory.dir("generated/zadIconRes")
+val generateZadLauncherIcon by tasks.registering {
+    val iconSource = layout.projectDirectory.file("icon/zad-launcher-icon.b64")
+    inputs.file(iconSource)
+    outputs.dir(zadIconResDir)
+    doLast {
+        val bytes = Base64.getMimeDecoder()
+            .decode(iconSource.get().asFile.readText())
+        val base = zadIconResDir.get().asFile
+        listOf(
+            "drawable-xxxhdpi/ic_launcher_foreground_img.png",
+            "mipmap-xxxhdpi/ic_launcher.png",
+            "mipmap-xxxhdpi/ic_launcher_round.png"
+        ).forEach { relative ->
+            val out = base.resolve(relative)
+            out.parentFile.mkdirs()
+            out.writeBytes(bytes)
+        }
+    }
+}
+android.sourceSets.getByName("main") {
+    res.srcDir(files(zadIconResDir).builtBy(generateZadLauncherIcon))
+}
+tasks.matching { it.name.contains("merge") && it.name.contains("Resources") }
+    .configureEach { dependsOn(generateZadLauncherIcon) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")

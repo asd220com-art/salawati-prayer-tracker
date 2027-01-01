@@ -89,6 +89,10 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshTodayIfNeeded() {
         val nowToday = DateUtils.todayKey()
         if (nowToday != _state.value.todayKey) {
+            // Midnight passed while the app was open (v4.30): today's
+            // wird counts and «تم» are keyed by date so they reset on
+            // their own; the daily challenge resets here too.
+            ensureDailyChallenge()
             _state.update { st ->
                 val wasOnToday = st.selectedDateKey == st.todayKey
                 st.copy(
@@ -202,6 +206,7 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun incrementDhikr(formulaId: String, by: Int = 1) {
         if (by <= 0) return
+        refreshTodayIfNeeded()
         val today = _state.value.todayKey
         _state.update { st ->
             val all = st.dhikrCounts.toMutableMap()
@@ -368,6 +373,143 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
             val label = com.salawati.app.model.DhikrFormula
                 .fromId(formulaId)?.label ?: ""
             showToast("أتممت $label في التحدي ✓")
+        }
+    }
+
+    /**
+     * v4.30: start today's daily challenge, or reset it when the date
+     * moved on (midnight, app open or not). Counts and granted points
+     * belong to one date only; goals/targets elsewhere are untouched
+     * and history stays in dhikrCounts. Safe to call often.
+     */
+    fun ensureDailyChallenge() {
+        val today = DateUtils.todayKey()
+        val st = _state.value.settings
+        if (st.tasbihDailyChallengeDate == today) return
+        _state.update { cur ->
+            cur.copy(
+                settings = cur.settings.copy(
+                    tasbihDailyChallengeDate = today,
+                    tasbihDailyChallengeCounts = emptyMap(),
+                    tasbihDailyChallengeGrantedPoints = 0
+                )
+            )
+        }
+        persist()
+    }
+
+    /** Today's daily challenge definition for the chosen level. */
+    fun dailyChallengeDef(): com.salawati.app.model.TasbihChallengeDef {
+        val dayOfYear = java.util.Calendar.getInstance()
+            .get(java.util.Calendar.DAY_OF_YEAR)
+        return com.salawati.app.model.TasbihDailyChallenge.forDay(
+            _state.value.settings.tasbihDailyChallengeLevel,
+            dayOfYear
+        )
+    }
+
+    /**
+     * v4.30: choose the daily challenge level in tasbih settings.
+     * Counts already done today carry over; if they already finish
+     * the new level its points are granted (minus any already granted
+     * today, so switching level never pays twice for the same day).
+     */
+    fun setDailyChallengeLevel(level: String) {
+        ensureDailyChallenge()
+        val clean = if (level ==
+            com.salawati.app.model.TasbihDailyChallenge.LEVEL_MEDIUM
+        ) {
+            com.salawati.app.model.TasbihDailyChallenge.LEVEL_MEDIUM
+        } else {
+            com.salawati.app.model.TasbihDailyChallenge.LEVEL_EASY
+        }
+        if (_state.value.settings.tasbihDailyChallengeLevel == clean) return
+        _state.update { cur ->
+            cur.copy(
+                settings = cur.settings.copy(tasbihDailyChallengeLevel = clean)
+            )
+        }
+        persist()
+        val challenge = dailyChallengeDef()
+        if (challenge.isComplete(
+                _state.value.settings.tasbihDailyChallengeCounts
+            )
+        ) {
+            grantDailyChallengePoints(challenge)
+        }
+    }
+
+    /** Grant today's daily-challenge points once (top-up on level switch). */
+    private fun grantDailyChallengePoints(
+        challenge: com.salawati.app.model.TasbihChallengeDef
+    ): Int {
+        val already = _state.value.settings.tasbihDailyChallengeGrantedPoints
+        val amount = (challenge.points - already).coerceAtLeast(0)
+        if (amount <= 0) return 0
+        _state.update { st ->
+            st.copy(
+                settings = st.settings.copy(
+                    bonusXp = st.settings.bonusXp + amount,
+                    tasbihDailyChallengeGrantedPoints = already + amount
+                )
+            )
+        }
+        persist()
+        return amount
+    }
+
+    /**
+     * v4.30: one tap counted toward today's daily challenge, separate
+     * from today's wird and from the 3-day challenge. The tap is also
+     * logged in dhikrCounts under "challenge:<id>" so statistics
+     * include it without double-counting points. Finishing grants the
+     * level's points once that day.
+     */
+    fun incrementDailyChallenge(formulaId: String) {
+        refreshTodayIfNeeded()
+        ensureDailyChallenge()
+        val challenge = dailyChallengeDef()
+        val target = challenge.targetFor(formulaId)
+        if (target <= 0) return
+        val before = _state.value.settings
+        if (challenge.isComplete(before.tasbihDailyChallengeCounts)) return
+        val current = before.tasbihDailyChallengeCounts[formulaId] ?: 0
+        if (current >= target) return
+        val today = _state.value.todayKey
+        var justCompleted = false
+        var finishedFormula = false
+        _state.update { st ->
+            val counts = st.settings.tasbihDailyChallengeCounts.toMutableMap()
+            counts[formulaId] = current + 1
+            finishedFormula = current + 1 >= target
+            justCompleted = challenge.isComplete(counts)
+            val all = st.dhikrCounts.toMutableMap()
+            val day = (all[today] ?: emptyMap()).toMutableMap()
+            val statsId = "challenge:$formulaId"
+            day[statsId] = (day[statsId] ?: 0) + 1
+            all[today] = day
+            st.copy(
+                dhikrCounts = all,
+                settings = st.settings.copy(
+                    tasbihDailyChallengeCounts = counts
+                )
+            )
+        }
+        persist()
+        if (justCompleted) {
+            val granted = grantDailyChallengePoints(challenge)
+            showToast(
+                if (granted > 0) {
+                    "ما شاء الله! أتممت التحدي اليومي " +
+                        "(+$granted نقطة) ✓ تم"
+                } else {
+                    "ما شاء الله! أتممت التحدي اليومي ✓ تم"
+                }
+            )
+        } else if (finishedFormula) {
+            val label = com.salawati.app.model.DhikrFormula
+                .fromId(formulaId)?.label ?: ""
+            showToast("أتممت $label في التحدي اليومي ✓")
         }
     }
 

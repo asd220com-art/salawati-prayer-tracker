@@ -290,13 +290,20 @@ fun StatsV3Screen(
             "من أول يوم مسجل حتى اليوم · ${stats.daysCount} ${dayWord(stats.daysCount)}"
     }
 
+    // Fixed header (v4.30): «سجل الصلاة والإحصائيات» stays at the
+    // top while the record scrolls under it.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberSessionScrollState("stats"))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         ScreenHeader3D("سجل الصلاة والإحصائيات", "تقويمك وصلاتك وأذكارك في مكان واحد")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberSessionScrollState("stats"))
+        ) {
 
         /* ------------------------- Monthly calendar ------------------------- */
         val todayCal = DateUtils.parseKey(today)
@@ -1313,6 +1320,7 @@ fun StatsV3Screen(
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
+        }
     }
 }
 
