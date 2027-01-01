@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -67,6 +66,7 @@ import com.salawati.app.ui.components.ProgressBar3D
 import com.salawati.app.ui.components.ScreenHeader3D
 import com.salawati.app.ui.components.SectionTitle3D
 import com.salawati.app.ui.components.ToggleRow3D
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
 import java.util.Calendar
@@ -289,7 +289,7 @@ fun StatsV3Screen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("stats"))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         ScreenHeader3D("سجل الصلاة والإحصائيات", "تقويمك وصلاتك وأذكارك في مكان واحد")
@@ -1504,7 +1504,7 @@ fun MoreScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("more"))
             .padding(horizontal = 15.dp, vertical = 12.dp)
     ) {
         Row(
@@ -1665,7 +1665,7 @@ fun QiblaScreen(state: UiState) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("qibla"))
             .padding(horizontal = 15.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

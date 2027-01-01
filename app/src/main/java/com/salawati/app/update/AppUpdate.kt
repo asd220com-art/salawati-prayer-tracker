@@ -62,9 +62,7 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• إصلاح الأذان: مدمج في التطبيق وبيشتغل في وقته.\n" +
-            "• الصلاة على النبي طول اليوم، صوت بس من غير إشعار.\n" +
-            "• صوت «اقترب موعد الصلاة» وصوت خاص لاقتراب الفجر."
+        "• إعدادات الصلاة وباقي القوائم الطويلة بترجع لنفس مكانك لما تفتح صفحة وترجع، مش من الأول."
 
     fun currentVersion(context: Context): String {
         return try {

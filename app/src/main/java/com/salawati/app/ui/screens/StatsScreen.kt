@@ -51,6 +51,7 @@ import com.salawati.app.ui.UiState
 import com.salawati.app.ui.components.GlowingCard3D
 import com.salawati.app.ui.components.PageTitle
 import com.salawati.app.ui.components.SectionHeading
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
@@ -77,7 +78,7 @@ fun StatsScreen(
     val rewards = remember(state.data, state.sunnah, state.todayKey, state.settings.bonusXp) {
         PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey, state.settings.bonusXp)
     }
-    val scrollState = rememberScrollState()
+    val scrollState = rememberSessionScrollState("stats-detail")
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageTitle(title = "الإحصائيات والحوافز", accentColor = accentColor)

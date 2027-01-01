@@ -22,11 +22,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -56,6 +54,8 @@ import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
 import com.salawati.app.ui.components.SheetGrabHandle
 import com.salawati.app.ui.components.SheetOverlay
+import com.salawati.app.ui.components.rememberSessionLazyListState
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
@@ -83,14 +83,14 @@ fun PrayersScreen(
     val dayKeys = remember(state.todayKey) {
         (0 downTo -59).map { DateUtils.addDaysToKey(state.todayKey, it) }
     }
-    val listState = rememberLazyListState()
+    val listState = rememberSessionLazyListState("prayers-tracker-days-${state.todayKey}")
     val cell = 34.dp
     val gap = 6.dp
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("prayers-tracker"))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(

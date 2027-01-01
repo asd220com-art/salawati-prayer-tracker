@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +47,7 @@ import com.salawati.app.ui.UiState
 import com.salawati.app.ui.components.Card3D
 import com.salawati.app.ui.components.Chip3D
 import com.salawati.app.ui.components.SectionTitle3D
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.theme.SalawatiColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -170,7 +170,7 @@ fun AdhanLibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("adhan-library-$forFajr"))
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Card3D(corner = 20.dp, contentPadding = 11.dp) {

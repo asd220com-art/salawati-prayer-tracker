@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +51,7 @@ import com.salawati.app.ui.components.DrawnIcon
 import com.salawati.app.ui.components.DrawnKind
 import com.salawati.app.ui.components.GoldButton3D
 import com.salawati.app.ui.components.ScreenHeader3D
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.theme.SalawatiColors
 
 /** People avatars drawn with Compose Canvas inside [AvatarCircle]. */
@@ -171,10 +171,11 @@ fun ProfileScreen(
     // One compact page at 100%; with enlarged font it scrolls instead of
     // squeezing the cards.
     val bigFont = state.settings.fontScalePercent > 100
+    val profileScroll = rememberSessionScrollState("profile")
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (bigFont) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .then(if (bigFont) Modifier.verticalScroll(profileScroll) else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         ScreenHeader3D("بروفايلي")

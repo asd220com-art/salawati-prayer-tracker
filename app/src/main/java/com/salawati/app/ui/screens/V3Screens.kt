@@ -93,6 +93,7 @@ import com.salawati.app.ui.components.RoundMedallion
 import com.salawati.app.ui.components.ScreenHeader3D
 import com.salawati.app.ui.components.SectionTitle3D
 import com.salawati.app.ui.components.ToggleRow3D
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
 import java.util.Calendar
@@ -205,7 +206,7 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("home"))
             .padding(horizontal = 13.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -483,7 +484,7 @@ fun PrayerTabScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("prayer-tab"))
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
@@ -946,7 +947,7 @@ fun AdhkarScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberSessionScrollState("adhkar-settings"))
             ) {
                 AdhkarReminderSettingsCard(
                     enabled = state.settings.adhkarReminderEnabled,
@@ -1026,7 +1027,7 @@ fun AdhkarScreen(
             } else Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberSessionScrollState("adhkar-categories"))
             ) {
                 // v4.17: favoriting a category never moves its card;
                 // the grid keeps its fixed order and the favorites
@@ -1420,7 +1421,7 @@ private fun AdhkarSearchResults(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberSessionScrollState("adhkar-search"))
         ) {
             when {
                 q.isBlank() -> Text(
@@ -1521,7 +1522,7 @@ private fun AdhkarReader(
     var completed by remember(category.id) { mutableStateOf(alreadyDone) }
     var showCompletionDialog by remember(category.id) { mutableStateOf(false) }
     var showResetConfirm by remember(category.id) { mutableStateOf(false) }
-    val readerScroll = rememberScrollState()
+    val readerScroll = rememberSessionScrollState("adhkar-reader-${category.id}")
     val readerScope = rememberCoroutineScope()
     // Progress counts each dhikr card as ONE, however many repetitions it
     // has: a 100x dhikr finished adds 1, so progress is items done / items.

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -79,6 +78,7 @@ import com.salawati.app.ui.components.GoldDivider
 import com.salawati.app.ui.components.MedallionIcon
 import com.salawati.app.ui.components.SectionTitle3D
 import com.salawati.app.ui.components.ToggleRow3D
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.util.DateUtils
 import com.salawati.app.widget.ZadWidgetProvider
@@ -288,7 +288,7 @@ fun PrayerSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("prayer-settings"))
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         /* ---------- master toggles ---------- */
@@ -1667,7 +1667,7 @@ fun SalawatSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("salawat-settings"))
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Card3D(corner = 20.dp, contentPadding = 11.dp) {

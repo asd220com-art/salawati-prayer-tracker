@@ -61,6 +61,7 @@ import com.salawati.app.ui.components.Card3D
 import com.salawati.app.ui.components.ChevronIcon
 import com.salawati.app.ui.components.GoldDivider
 import com.salawati.app.ui.components.ZadLogo
+import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.icons.AppIcons
 import com.salawati.app.ui.theme.SalawatiColors
 import com.salawati.app.update.AppUpdate
@@ -90,7 +91,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
+    val scrollState = rememberSessionScrollState("settings")
     val rewards = remember(state.data, state.sunnah, state.todayKey, state.settings.bonusXp) {
         PrayerViewModel.computeRewards(state.data, state.sunnah, state.todayKey, state.settings.bonusXp)
     }
