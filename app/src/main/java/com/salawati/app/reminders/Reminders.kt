@@ -90,12 +90,40 @@ object ReminderScheduler {
     private fun alarmManager(context: Context): AlarmManager =
         context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    private fun setAlarm(context: Context, triggerAt: Long, pending: PendingIntent) {
+    private fun setAlarm(
+        context: Context,
+        triggerAt: Long,
+        pending: PendingIntent,
+        alarmClock: Boolean = false
+    ) {
         // Never arm an alarm in the past: Android would deliver it
         // immediately, which is how stale adhans used to burst out
         // one after another when the app was opened late.
         if (triggerAt <= System.currentTimeMillis() + 1_000L) return
         val am = alarmManager(context)
+        if (alarmClock) {
+            // Prayer alarms (adhan / pre-prayer / iqama) ride
+            // setAlarmClock: exact and doze-exempt like a clock alarm,
+            // so the system cannot defer the adhan past the receiver's
+            // 2-minute anti-burst guard and silently drop it while the
+            // iqama minutes later still fires (ALaa, v4.24).
+            try {
+                val showIntent = PendingIntent.getActivity(
+                    context, 1950,
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                am.setAlarmClock(
+                    AlarmManager.AlarmClockInfo(triggerAt, showIntent), pending
+                )
+                return
+            } catch (_: Throwable) {
+                // Fall through to exact/inexact below.
+            }
+        }
         try {
             val canExact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
             if (canExact) {
@@ -158,7 +186,7 @@ object ReminderScheduler {
                 alarmManager(context).cancel(pending)
                 return@forEachIndexed
             }
-            setAlarm(context, at, pending)
+            setAlarm(context, at, pending, alarmClock = true)
         }
     }
 
@@ -191,7 +219,7 @@ object ReminderScheduler {
                 alarmManager(context).cancel(pending)
                 return@forEachIndexed
             }
-            setAlarm(context, at, pending)
+            setAlarm(context, at, pending, alarmClock = true)
         }
     }
 
@@ -225,7 +253,7 @@ object ReminderScheduler {
                 alarmManager(context).cancel(pending)
                 return@forEachIndexed
             }
-            setAlarm(context, at, pending)
+            setAlarm(context, at, pending, alarmClock = true)
         }
     }
 
@@ -367,14 +395,6 @@ object ReminderScheduler {
         return cal.timeInMillis
     }
 
-    fun isQuietHour(settings: AppSettings): Boolean {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val start = settings.quietStartHour
-        val end = settings.quietEndHour
-        return if (start <= end) hour in start until end
-        else hour >= start || hour < end
-    }
-
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -410,11 +430,14 @@ object ReminderScheduler {
             vibrationPattern = longArrayOf(0, 500, 250, 500, 250, 800)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
+        // Silent channel (v2 id so devices that already created the
+        // old sounding channel get the silent one): the «اقترب موعد
+        // الصلاة» voice embedded in the app is the sound (v4.24).
         val prePrayer = NotificationChannel(
             CHANNEL_PRE_PRAYER, "اقتراب وقت الصلاة", NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "تنبيه قبل دخول وقت الصلاة بالدقائق التي تختارها"
-            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), null)
+            setSound(null, null)
             enableVibration(true)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
@@ -440,7 +463,7 @@ object ReminderScheduler {
     const val CHANNEL_ADHAN = "adhan"
     const val CHANNEL_ADHAN_CUSTOM = "adhan_custom"
     const val CHANNEL_REMINDERS = "reminders"
-    const val CHANNEL_PRE_PRAYER = "pre_prayer"
+    const val CHANNEL_PRE_PRAYER = "pre_prayer_v2"
     const val CHANNEL_IQAMA = "iqama"
 }
 
@@ -472,15 +495,17 @@ class ReminderReceiver : BroadcastReceiver() {
                     val pendingResult = goAsync()
                     AdhanPlayback.start(
                         context, prayer, soundUri, notificationId,
-                        volumePercent = settings.adhanVolumePercent
+                        volumePercent = settings.adhanVolumePercent,
+                        // No file chosen (or the chosen file is broken):
+                        // the muezzin embedded in the app itself plays,
+                        // never silence (ALaa, v4.24 — the adhan did not
+                        // sound at all while the embedded iqama did).
+                        embeddedKind = EmbeddedSounds.ADHAN
                     )
                     Thread {
                         try {
-                            val cap = if (soundUri.isNotBlank()) {
-                                AdhanPlayback.CUSTOM_CAP_MS
-                            } else {
-                                AdhanPlayback.DEFAULT_CAP_MS
-                            }
+                            // Custom file or embedded muezzin alike.
+                            val cap = AdhanPlayback.CUSTOM_CAP_MS
                             var waited = 0L
                             while (waited < cap + 5_000L &&
                                 AdhanPlayback.active.value?.notificationId == notificationId
@@ -531,6 +556,33 @@ class ReminderReceiver : BroadcastReceiver() {
                             alarmSound = false,
                             vibrate = true
                         )
+                        // ALaa's embedded voices (v4.24): «اقتربت صلاة
+                        // الفجر» for Fajr, «اقترب موعد الصلاة» for the
+                        // rest, at the adhan-volume slider level.
+                        val voiceKind = if (prayer == Prayer.FAJR) {
+                            EmbeddedSounds.PRE_FAJR
+                        } else {
+                            EmbeddedSounds.PRE_PRAYER
+                        }
+                        val voiceUri = EmbeddedSounds.uri(context, voiceKind)
+                        if (voiceUri != null) {
+                            val pendingResult = goAsync()
+                            Thread {
+                                try {
+                                    Thread.sleep(10_000L)
+                                } catch (_: Throwable) {
+                                } finally {
+                                    try {
+                                        pendingResult.finish()
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+                            }.start()
+                            SalawatSoundPlayback.play(
+                                context, voiceUri.toString(),
+                                volumePercent = settings.adhanVolumePercent
+                            ) { }
+                        }
                     }
                 }
                 ReminderScheduler.schedulePrePrayer(context, settings)
@@ -598,9 +650,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 // the app never bursts stale salawat sounds. Alarms armed
                 // by older versions carry no stamp and are allowed once.
                 val punctual = intended <= 0L || now <= intended + 2 * 60_000L
-                if (settings.salawatEnabled && punctual &&
-                    !ReminderScheduler.isQuietHour(settings)
-                ) {
+                // No quiet hours and no shade notification (ALaa,
+                // v4.24): the salawat voice sounds around the clock,
+                // sound only.
+                if (settings.salawatEnabled && punctual) {
                     // Keep the process alive briefly so the sound/TTS can play.
                     val pendingResult = goAsync()
                     val keepAliveMs =
@@ -628,14 +681,6 @@ class ReminderReceiver : BroadcastReceiver() {
                         // app itself, offline, no file needed.
                         playEmbeddedSalawat(context)
                     }
-                    notify(
-                        context,
-                        id = 3100,
-                        channel = ReminderScheduler.CHANNEL_REMINDERS,
-                        title = "صلِّ على النبي ﷺ",
-                        text = "اللهم صلِّ وسلم وبارك على نبينا محمد",
-                        alarmSound = false
-                    )
                 }
                 ReminderScheduler.scheduleSalawat(context, settings)
             }
@@ -832,13 +877,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setColor(0xFFD9A93F.toInt())
             .setVibrate(longArrayOf(0, 500, 250, 500, 250, 800))
-            .setTimeoutAfter(
-                if (soundUri.isNotBlank()) {
-                    AdhanPlayback.CUSTOM_CAP_MS
-                } else {
-                    AdhanPlayback.DEFAULT_CAP_MS
-                }
-            )
+            .setTimeoutAfter(AdhanPlayback.CUSTOM_CAP_MS)
             .addAction(
                 android.R.drawable.ic_media_pause,
                 if (isIqama) "إيقاف الإقامة" else "إيقاف الأذان",

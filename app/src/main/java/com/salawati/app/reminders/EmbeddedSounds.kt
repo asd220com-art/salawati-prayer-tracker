@@ -16,6 +16,9 @@ import java.io.File
 object EmbeddedSounds {
     const val SALAWAT = "salawat"
     const val IQAMA = "iqama"
+    const val ADHAN = "adhan"
+    const val PRE_PRAYER = "pre_prayer"
+    const val PRE_FAJR = "pre_fajr"
 
     /** File for [kind] ("salawat"/"iqama"), decoding it if needed. */
     fun file(context: Context, kind: String): File? {
@@ -29,6 +32,21 @@ object EmbeddedSounds {
                 EmbeddedSoundData.IQAMA_B64,
                 EmbeddedSoundData.IQAMA_BYTES,
                 "zad_iqama_embedded_v2.mp3"
+            )
+            ADHAN -> Triple(
+                EmbeddedSoundData.ADHAN_B64,
+                EmbeddedSoundData.ADHAN_BYTES,
+                "zad_adhan_embedded_v1.mp3"
+            )
+            PRE_PRAYER -> Triple(
+                EmbeddedSoundData.PRE_PRAYER_B64,
+                EmbeddedSoundData.PRE_PRAYER_BYTES,
+                "zad_pre_prayer_embedded_v1.mp3"
+            )
+            PRE_FAJR -> Triple(
+                EmbeddedSoundData.PRE_FAJR_B64,
+                EmbeddedSoundData.PRE_FAJR_BYTES,
+                "zad_pre_fajr_embedded_v1.mp3"
             )
             else -> return null
         }

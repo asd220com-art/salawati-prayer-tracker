@@ -142,7 +142,16 @@ object AdhanPlayback {
     ) {
         val uri: Uri? = if (custom) {
             try {
-                Uri.parse(uriString)
+                val parsed = Uri.parse(uriString)
+                // A chosen file that was moved/deleted (or a library
+                // download that vanished) must fall back at once, not
+                // hang in prepareAsync and leave the adhan silent.
+                if (parsed.scheme == "file") {
+                    val f = java.io.File(parsed.path ?: "")
+                    if (!f.exists() || f.length() == 0L) null else parsed
+                } else {
+                    parsed
+                }
             } catch (_: Throwable) {
                 null
             }
@@ -189,11 +198,26 @@ object AdhanPlayback {
             mp.setVolume(v, v)
             mp.isLooping = !custom && embeddedKind == null
             mp.setDataSource(context, uri)
+            var started = false
+            // Watchdog: if prepareAsync neither succeeds nor errors
+            // within 10s (broken/unsupported file), fall back instead
+            // of staying silent for the whole adhan.
+            handler.postDelayed({
+                synchronized(lock) {
+                    if (gen == generation && player === mp && !started) {
+                        onPlaybackErrorLocked(
+                            context, gen, allowFallback, volumePercent,
+                            fallbackEmbeddedKind
+                        )
+                    }
+                }
+            }, 10_000L)
             mp.setOnPreparedListener { prepared ->
                 synchronized(lock) {
                     if (gen != generation || player !== prepared) return@synchronized
                     try {
                         prepared.start()
+                        started = true
                     } catch (_: Throwable) {
                         onPlaybackErrorLocked(
                                 context, gen, allowFallback, volumePercent,
@@ -272,7 +296,12 @@ object SalawatSoundPlayback {
     private val handler = Handler(Looper.getMainLooper())
     private var timeout: Runnable? = null
 
-    fun play(context: Context, uriString: String, onFallback: () -> Unit) {
+    fun play(
+        context: Context,
+        uriString: String,
+        volumePercent: Int = 100,
+        onFallback: () -> Unit
+    ) {
         val appContext = context.applicationContext
         stop()
         val uri = try {
@@ -302,6 +331,8 @@ object SalawatSoundPlayback {
                     .build()
             )
             mp.setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK)
+            val v = kotlin.math.sqrt(volumePercent.coerceIn(0, 100) / 100f)
+            mp.setVolume(v, v)
             mp.isLooping = false
             mp.setDataSource(appContext, uri)
             mp.setOnPreparedListener { prepared ->

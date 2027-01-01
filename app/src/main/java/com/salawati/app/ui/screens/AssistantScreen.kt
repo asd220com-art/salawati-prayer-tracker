@@ -1218,7 +1218,7 @@ private fun assistantAnswer(state: UiState, rawQuery: String): AssistantReply {
                     } +
                     " دوس على خانته في الرئيسية: الصوت مدمج جوه التطبيق نفسه، " +
                     "وتقدر تختار صوتاً من ملفاتك ووقت التكرار من نافذة الوقت، " +
-                    "وفيه ساعات هدوء بالليل عشان ما يزعجكش وانت نايم.",
+                    "وبيشتغل طول اليوم، صوت بس من غير إشعار في الستارة.",
                 AssistantAction.PRAYER_SETTINGS
             )
 

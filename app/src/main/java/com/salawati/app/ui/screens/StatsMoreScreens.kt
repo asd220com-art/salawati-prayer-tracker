@@ -1564,7 +1564,7 @@ fun MoreScreen(
         MenuRow3D(
             kind = DrawnKind.HEART,
             title = "تذكير الصلاة على النبي ﷺ",
-            subtitle = "الصوت ووقت التكرار وساعات الهدوء",
+            subtitle = "الصوت ووقت التكرار، طول اليوم",
             onClick = onOpenSalawat
         )
         MenuRow3D(

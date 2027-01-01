@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -178,14 +177,20 @@ fun PrayerSettingsScreen(
         val chosen = when (kind) {
             "fajr" -> settings.fajrAdhanSoundUri.ifBlank { settings.adhanSoundUri }
             "iqama" -> settings.iqamaSoundUri
+            "pre", "preFajr" -> ""
             else -> settings.adhanSoundUri
         }
         val uriString = chosen.ifBlank {
-            if (kind == "iqama") {
-                // Default iqama = the voice embedded in the app itself.
-                EmbeddedSounds.uri(context, EmbeddedSounds.IQAMA)?.toString() ?: ""
-            } else {
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.toString() ?: ""
+            when (kind) {
+                // Defaults are the voices embedded in the app itself.
+                "iqama" ->
+                    EmbeddedSounds.uri(context, EmbeddedSounds.IQAMA)?.toString() ?: ""
+                "pre" ->
+                    EmbeddedSounds.uri(context, EmbeddedSounds.PRE_PRAYER)?.toString() ?: ""
+                "preFajr" ->
+                    EmbeddedSounds.uri(context, EmbeddedSounds.PRE_FAJR)?.toString() ?: ""
+                else ->
+                    EmbeddedSounds.uri(context, EmbeddedSounds.ADHAN)?.toString() ?: ""
             }
         }
         if (uriString.isBlank()) {
@@ -422,7 +427,7 @@ fun PrayerSettingsScreen(
                     )
                     Text(
                         if (settings.adhanSoundUri.isBlank()) {
-                            "صوت منبه الجهاز الافتراضي عند دخول وقت الصلاة"
+                            "الأذان المدمج في التطبيق عند دخول وقت الصلاة"
                         } else {
                             "يُشغَّل كاملاً عند الأذان، من المكتبة أو من ملفات جهازك"
                         },
@@ -472,7 +477,7 @@ fun PrayerSettingsScreen(
             Text(
                 "الصيغ المدعومة: mp3 / m4a / ogg / wav. اختر ملفاً واضحاً، " +
                     "وسيُحفظ اختيارك ويعمل عند كل أذان حتى بعد إعادة تشغيل الجهاز. " +
-                    "لو اتحذف الملف من مكانه، هنرجع تلقائياً لصوت المنبه الافتراضي.",
+                    "لو اتحذف الملف من مكانه، هنرجع تلقائياً للأذان المدمج في التطبيق.",
                 color = SalawatiColors.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
@@ -585,6 +590,28 @@ fun PrayerSettingsScreen(
                         },
                         onDismiss = { showPrePrayerDialog = false }
                     )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "الصوت مدمج في التطبيق: «اقترب موعد الصلاة»، وللفجر «اقتربت صلاة الفجر».",
+                    color = SalawatiColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(7.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip3D(
+                        text = if (previewTarget == "pre") "⏸ إيقاف" else "▶ سماع صوت الاقتراب",
+                        selected = previewTarget == "pre"
+                    ) {
+                        if (previewTarget == "pre") stopPreview() else startPreview("pre")
+                    }
+                    Chip3D(
+                        text = if (previewTarget == "preFajr") "⏸ إيقاف" else "▶ سماع صوت اقتراب الفجر",
+                        selected = previewTarget == "preFajr"
+                    ) {
+                        if (previewTarget == "preFajr") stopPreview() else startPreview("preFajr")
+                    }
                 }
             }
         }
@@ -951,8 +978,7 @@ fun PrayerSettingsScreen(
                     ToggleRow3D(
                         title = "الصلاة على النبي ﷺ",
                         subtitle = "تذكير صوتي كل ${settings.salawatIntervalMin} دقيقة، " +
-                            "مع هدوء ليلي من ${displayTime(PrayerTimes.formatHhMm(settings.quietStartHour, 0))} " +
-                            "إلى ${displayTime(PrayerTimes.formatHhMm(settings.quietEndHour, 0))}",
+                            "طول اليوم، صوت بس من غير إشعار",
                         checked = settings.salawatEnabled,
                         onCheckedChange = { onSetSalawat(it, null) }
                     )
@@ -1540,7 +1566,7 @@ private fun updateLocationFromDevice(
  * default sound is the salawat voice embedded in the app itself; a
  * device file can replace it (preview/delete returns to embedded).
  * Tapping the repeat-time box opens a dialog to choose the interval
- * (5/10/15/30/60 minutes). Master switch and quiet hours as they were.
+ * (5/10/15/30/60 minutes). Sound only, around the clock (v4.24).
  */
 @Composable
 fun SalawatSettingsScreen(
@@ -1652,9 +1678,7 @@ fun SalawatSettingsScreen(
                     ToggleRow3D(
                         title = "تذكير الصلاة على النبي ﷺ",
                         subtitle = "يشتغل كل ${settings.salawatIntervalMin} دقيقة، " +
-                            "مع هدوء ليلي من " +
-                            "${displayTime(PrayerTimes.formatHhMm(settings.quietStartHour, 0))} " +
-                            "إلى ${displayTime(PrayerTimes.formatHhMm(settings.quietEndHour, 0))}",
+                            "طول اليوم، صوت بس من غير إشعار",
                         checked = settings.salawatEnabled,
                         onCheckedChange = { onSetSalawat(it, null) }
                     )
@@ -1703,7 +1727,7 @@ fun SalawatSettingsScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                "في ساعات الهدوء الليلي التذكير بيقف، وبيكمل بعدها على طول.",
+                "الصوت بيشتغل طول اليوم بالتكرار اللي تختاره، من غير إشعار في الستارة.",
                 color = SalawatiColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
