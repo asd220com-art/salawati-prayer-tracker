@@ -62,8 +62,8 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• إصلاح رد المساعد بالنت: مفيش كلمة null تاني، ولو النموذج مشغول أو الرد فاضي بيحاول تاني ويقولك السبب بوضوح.\n" +
-            "• اختبار الاتصال في إعدادات المساعد بيجرب سؤالاً صغيراً فعلياً ويعرض رد النموذج."
+        "• إصلاح رد المساعد بالنت: مفيش كلمة null تاني، واختبار الاتصال بيجرب سؤالاً صغيراً فعلياً.\n" +
+            "• محادثاتك مع المساعد بتتحفظ على جهازك وترجع لها بعد قفل التطبيق، وتقدر تمسح السجل."
 
     fun currentVersion(context: Context): String {
         return try {

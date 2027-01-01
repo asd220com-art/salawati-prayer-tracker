@@ -46,8 +46,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -171,16 +175,22 @@ fun AssistantScreen(
     var keySaved by remember {
         mutableStateOf(AssistantKeyStore.get(context).isNotBlank())
     }
+    val greeting = ChatMessage(
+        fromUser = false,
+        text = "أهلاً يا $name 🌿 أنا مساعد زاد. اسألني عن صلواتك ونقاطك وأذكارك، " +
+            "أو إزاي تعمل أي حاجة في التطبيق، وأنا أجاوبك وأوديك للصفحة على طول. " +
+            "والأسئلة العامة بره التطبيق أجاوبها بالنت لو حطيت مفتاحك المجاني من أيقونة الترس فوق.",
+        id = 0L
+    )
+    // Restore the saved conversation (v4.32) so it survives closing
+    // the app; first ever open starts with the greeting.
     val messages = remember {
-        mutableStateListOf(
-            ChatMessage(
-                fromUser = false,
-                text = "أهلاً يا $name 🌿 أنا مساعد زاد. اسألني عن صلواتك ونقاطك وأذكارك، " +
-                    "أو إزاي تعمل أي حاجة في التطبيق، وأنا أجاوبك وأوديك للصفحة على طول. " +
-                    "والأسئلة العامة بره التطبيق أجاوبها بالنت لو حطيت مفتاحك المجاني من أيقونة الترس فوق."
-            )
-        )
+        val saved = AssistantChatHistory.load(context)
+        mutableStateListOf<ChatMessage>().apply {
+            if (saved.isEmpty()) add(greeting) else addAll(saved)
+        }
     }
+    var showClearHistory by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -193,7 +203,8 @@ fun AssistantScreen(
     fun ask(raw: String) {
         val q = raw.trim()
         if (q.isEmpty()) return
-        messages.add(ChatMessage(fromUser = true, text = q, id = messages.size.toLong()))
+        messages.add(ChatMessage(fromUser = true, text = q, id = System.currentTimeMillis()))
+        AssistantChatHistory.save(context, messages)
         input = ""
         val reply = assistantAnswer(state, q)
         // The reply does not pop in instantly: the robot "thinks/types"
@@ -235,9 +246,10 @@ fun AssistantScreen(
                         fromUser = false,
                         text = finalReply.text,
                         action = finalReply.action,
-                        id = messages.size.toLong()
+                        id = System.currentTimeMillis() + 1
                     )
                 )
+                AssistantChatHistory.save(context, messages)
                 // The header robot reacts when a reply lands (v4.18).
                 repliesArrived++
             } finally {
@@ -298,6 +310,27 @@ fun AssistantScreen(
                     fontWeight = FontWeight.Bold,
                     color = SalawatiColors.TextSecondary
                 )
+            }
+            // Clear the saved conversation (v4.32).
+            if (messages.size > 1) {
+                Box(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF16336E).copy(alpha = 0.9f))
+                        .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .clickable { showClearHistory = true }
+                        .padding(horizontal = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "مسح السجل",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
             }
             // Assistant settings (online key) gear.
             Box(
@@ -426,6 +459,25 @@ fun AssistantScreen(
                 Text("◀", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF2A1E03))
             }
         }
+    }
+
+    if (showClearHistory) {
+        AlertDialog(
+            onDismissRequest = { showClearHistory = false },
+            title = { Text("مسح سجل المحادثات؟", fontWeight = FontWeight.Black) },
+            text = { Text("هيتمسح كل كلامك مع المساعد من الجهاز، ومش هتقدر ترجع له.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    AssistantChatHistory.clear(context)
+                    messages.clear()
+                    messages.add(greeting)
+                    showClearHistory = false
+                }) { Text("مسح", fontWeight = FontWeight.Black) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistory = false }) { Text("إلغاء") }
+            }
+        )
     }
 }
 
@@ -619,6 +671,70 @@ private fun AssistantSettingsButton(
             text, fontSize = 13.sp, fontWeight = FontWeight.Black,
             color = SalawatiColors.TextPrimary
         )
+    }
+}
+
+
+/**
+ * Assistant chat history (v4.32): kept locally only in its own
+ * private preferences, capped at the last 200 messages. It is NOT
+ * part of the app payload, so it never enters the Drive/file backup,
+ * and nothing from it is sent online — only the current question is.
+ */
+private object AssistantChatHistory {
+    private const val PREFS = "zad_assistant_chat"
+    private const val KEY = "messages_json"
+    private const val MAX_MESSAGES = 200
+
+    fun load(context: Context): List<ChatMessage> = try {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "").orEmpty()
+        if (raw.isBlank()) emptyList() else {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val text = safeJsonText(o, "text")
+                    if (text.isBlank()) continue
+                    add(
+                        ChatMessage(
+                            fromUser = o.optBoolean("fromUser", false),
+                            text = text,
+                            action = runCatching {
+                                AssistantAction.valueOf(o.optString("action"))
+                            }.getOrNull(),
+                            id = o.optLong("id", i.toLong())
+                        )
+                    )
+                }
+            }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun save(context: Context, messages: List<ChatMessage>) {
+        try {
+            val arr = JSONArray()
+            messages.takeLast(MAX_MESSAGES).forEach { m ->
+                arr.put(
+                    JSONObject()
+                        .put("fromUser", m.fromUser)
+                        .put("text", m.text)
+                        .put("action", m.action?.name ?: JSONObject.NULL)
+                        .put("id", m.id)
+                )
+            }
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY, arr.toString()).apply()
+        } catch (_: Exception) {
+            // History is a convenience; never break the chat for it.
+        }
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY).apply()
     }
 }
 
