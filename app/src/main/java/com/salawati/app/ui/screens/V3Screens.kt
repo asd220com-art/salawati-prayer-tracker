@@ -13,6 +13,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -2873,6 +2875,7 @@ private fun ChallengeTile(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TasbeehScreen(
     state: UiState,
@@ -3193,7 +3196,16 @@ fun TasbeehScreen(
                                         },
                                         RoundedCornerShape(20.dp)
                                     )
-                                    .clickable { dialogItem = item }
+                                    // One tap activates the dhikr for
+                                    // counting; a long press opens the
+                                    // daily-goal box (ALaa, v4.35).
+                                    .combinedClickable(
+                                        onClick = {
+                                            selectedId = item.id
+                                            tasbihMode = 0
+                                        },
+                                        onLongClick = { dialogItem = item }
+                                    )
                                     .padding(12.dp)
                             ) {
                                 Text(
@@ -3353,7 +3365,8 @@ fun TasbeehScreen(
         )
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            "دوس على أي مربع عشان تظبط هدف اليوم أو تبدأ تعدّه، " +
+            "دوسة واحدة على مربع الذكر تفعّله للعدّ، ودوسة مطولة " +
+                "تفتح هدف اليوم، " +
                 "وكل عدّة بتتسجل تلقائياً في إحصائياتك.",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
@@ -3380,7 +3393,7 @@ fun TasbeehScreen(
         )
     }
 
-    // Tapping a tile: daily goal + start counting, neither is lost.
+    // Long-pressing a tile: daily goal + start counting, neither is lost.
     dialogItem?.let { item ->
         var goalText by remember(item.id) {
             mutableStateOf(settings.tasbihTargetFor(item.id).toString())

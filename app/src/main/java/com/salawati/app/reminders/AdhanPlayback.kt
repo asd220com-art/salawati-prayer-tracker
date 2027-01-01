@@ -1,6 +1,9 @@
 package com.salawati.app.reminders
 
+import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -94,6 +97,7 @@ object AdhanPlayback {
             val runnable = Runnable { stop(appContext) }
             timeoutRunnable = runnable
             handler.postDelayed(runnable, cap)
+            scheduleCleanupAlarm(appContext, cap)
         }
     }
 
@@ -120,13 +124,47 @@ object AdhanPlayback {
         player = null
         val alert = _active.value
         _active.value = null
-        if (cancelNotification && alert != null) {
+        if (cancelNotification) {
+            // Cancel every adhan/iqama notification id, not only the
+            // active one: if the process was killed while the adhan
+            // sounded, _active is already null in the new process but
+            // the ongoing notification is still stuck in the shade
+            // (ALaa, v4.35 — the adhan notification must disappear
+            // when the adhan ends).
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
                     as NotificationManager
-                nm.cancel(alert.notificationId)
+                if (alert != null) nm.cancel(alert.notificationId)
+                for (id in 3000..3004) nm.cancel(id)
+                for (id in 3060..3064) nm.cancel(id)
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    /**
+     * Alarm that fires the stop action after the adhan should have
+     * ended. It wakes the receiver even if this process was killed
+     * while sounding, so the shade notification, banner state and
+     * centred box never outlive the adhan (v4.35). Re-arming replaces
+     * the previous cleanup alarm.
+     */
+    private fun scheduleCleanupAlarm(context: Context, delayMs: Long) {
+        try {
+            val intent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ReminderScheduler.ACTION_STOP_ADHAN
+            }
+            val pending = PendingIntent.getBroadcast(
+                context, 1901, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + delayMs.coerceAtLeast(1_000L),
+                pending
+            )
+        } catch (_: Throwable) {
         }
     }
 
@@ -218,6 +256,21 @@ object AdhanPlayback {
                     try {
                         prepared.start()
                         started = true
+                        // The notification must go when the sound ends:
+                        // arm the cleanup for the real duration (plus a
+                        // small grace), not only the 4-minute cap, so
+                        // even a killed process leaves no stuck
+                        // notification behind (v4.35).
+                        val duration = try {
+                            prepared.duration
+                        } catch (_: Throwable) {
+                            -1
+                        }
+                        if (duration > 0 && !prepared.isLooping) {
+                            scheduleCleanupAlarm(
+                                context, duration.toLong() + 2_000L
+                            )
+                        }
                     } catch (_: Throwable) {
                         onPlaybackErrorLocked(
                                 context, gen, allowFallback, volumePercent,

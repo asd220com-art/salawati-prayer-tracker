@@ -40,10 +40,12 @@ class AdhanAlertActivity : Activity() {
             if (elapsed > 3_000L &&
                 (active == null || active.notificationId != notificationId)
             ) {
+                cancelNotification()
                 finish()
                 return
             }
             if (elapsed > AdhanPlayback.CUSTOM_CAP_MS + 5_000L) {
+                cancelNotification()
                 finish()
                 return
             }
@@ -171,6 +173,17 @@ class AdhanAlertActivity : Activity() {
         }
         setContentView(root)
         handler.postDelayed(watcher, 700L)
+    }
+
+    /** The shade notification goes with the box when the adhan ends. */
+    private fun cancelNotification() {
+        if (notificationId != 0) {
+            try {
+                (getSystemService(Context.NOTIFICATION_SERVICE)
+                    as NotificationManager).cancel(notificationId)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun onDestroy() {
