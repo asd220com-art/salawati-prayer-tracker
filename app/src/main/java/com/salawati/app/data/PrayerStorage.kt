@@ -139,6 +139,9 @@ class PrayerStorage(context: Context) {
             st.put("prePrayerReminderMinutes", p.settings.prePrayerReminderMinutes)
             st.put("adhkarVibrationEnabled", p.settings.adhkarVibrationEnabled)
             st.put("adhkarVibrationStrength", p.settings.adhkarVibrationStrength)
+            st.put("salawatPauseEnabled", p.settings.salawatPauseEnabled)
+            st.put("salawatPauseStart", p.settings.salawatPauseStart)
+            st.put("salawatPauseEnd", p.settings.salawatPauseEnd)
             st.put("salawatSoundUri", p.settings.salawatSoundUri)
             st.put("salawatSoundName", p.settings.salawatSoundName)
             st.put("iqamaEnabled", p.settings.iqamaEnabled)
@@ -298,6 +301,11 @@ class PrayerStorage(context: Context) {
                         adhkarVibrationEnabled = stObj.optBoolean("adhkarVibrationEnabled", true),
                         adhkarVibrationStrength = stObj.optString("adhkarVibrationStrength", "normal")
                             .takeIf { it in setOf("light", "medium", "normal") } ?: "normal",
+                        salawatPauseEnabled = stObj.optBoolean("salawatPauseEnabled", false),
+                        salawatPauseStart = stObj.optString("salawatPauseStart", "23:00")
+                            .ifBlank { "23:00" },
+                        salawatPauseEnd = stObj.optString("salawatPauseEnd", "06:00")
+                            .ifBlank { "06:00" },
                         salawatSoundUri = stObj.optString("salawatSoundUri", ""),
                         salawatSoundName = stObj.optString("salawatSoundName", ""),
                         iqamaEnabled = stObj.optBoolean("iqamaEnabled", false),

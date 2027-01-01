@@ -257,6 +257,43 @@ object ReminderScheduler {
         }
     }
 
+    /**
+     * The user's own pause window for the salawat reminder (v4.33):
+     * off unless he turns it on, start/end picked by him, and the
+     * window may cross midnight (23:00 -> 06:00). Equal start and end
+     * means no pause, so a stray pick can never silence it all day.
+     */
+    fun salawatPausedAt(settings: AppSettings, atMillis: Long): Boolean {
+        if (!settings.salawatPauseEnabled) return false
+        val start = PrayerTimes.parseHhMm(settings.salawatPauseStart) ?: return false
+        val end = PrayerTimes.parseHhMm(settings.salawatPauseEnd) ?: return false
+        val startMin = start.first * 60 + start.second
+        val endMin = end.first * 60 + end.second
+        if (startMin == endMin) return false
+        val cal = Calendar.getInstance().apply { timeInMillis = atMillis }
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return if (startMin < endMin) {
+            nowMin in startMin until endMin
+        } else {
+            nowMin >= startMin || nowMin < endMin
+        }
+    }
+
+    /** First moment at/after [atMillis] that is outside the pause window. */
+    private fun salawatResumeAt(settings: AppSettings, atMillis: Long): Long {
+        if (!salawatPausedAt(settings, atMillis)) return atMillis
+        val end = PrayerTimes.parseHhMm(settings.salawatPauseEnd) ?: return atMillis
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = atMillis
+            set(Calendar.HOUR_OF_DAY, end.first)
+            set(Calendar.MINUTE, end.second)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (cal.timeInMillis <= atMillis) cal.add(Calendar.DAY_OF_YEAR, 1)
+        return cal.timeInMillis
+    }
+
     fun scheduleSalawat(context: Context, settings: AppSettings) {
         if (!settings.salawatEnabled) {
             val pending = broadcast(context, ACTION_SALAWAT, REQ_SALAWAT)
@@ -264,7 +301,10 @@ object ReminderScheduler {
             return
         }
         val interval = settings.salawatIntervalMin.coerceIn(5, 240) * 60_000L
-        val at = System.currentTimeMillis() + interval
+        // Inside the user's pause window the next sound waits for the
+        // window to end instead of firing into it (v4.33); one alarm
+        // only, so nothing stacks up or bursts afterwards.
+        val at = salawatResumeAt(settings, System.currentTimeMillis() + interval)
         // Stamp the intended time so a system-deferred delivery can be
         // recognised and dropped instead of sounding late in a burst.
         val pending = broadcast(context, ACTION_SALAWAT, REQ_SALAWAT, triggerAt = at)
@@ -650,10 +690,14 @@ class ReminderReceiver : BroadcastReceiver() {
                 // the app never bursts stale salawat sounds. Alarms armed
                 // by older versions carry no stamp and are allowed once.
                 val punctual = intended <= 0L || now <= intended + 2 * 60_000L
-                // No quiet hours and no shade notification (ALaa,
-                // v4.24): the salawat voice sounds around the clock,
-                // sound only.
-                if (settings.salawatEnabled && punctual) {
+                // No fixed quiet hours and no shade notification
+                // (ALaa, v4.24): the salawat voice sounds around the
+                // clock, sound only — unless the user's own pause
+                // window (v4.33) covers this moment, in which case it
+                // stays silent and the reschedule below waits for the
+                // window to end.
+                val paused = ReminderScheduler.salawatPausedAt(settings, now)
+                if (settings.salawatEnabled && punctual && !paused) {
                     // Keep the process alive briefly so the sound/TTS can play.
                     val pendingResult = goAsync()
                     val keepAliveMs =

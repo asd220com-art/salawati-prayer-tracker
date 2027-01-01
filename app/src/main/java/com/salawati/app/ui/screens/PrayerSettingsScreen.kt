@@ -1678,7 +1678,14 @@ fun SalawatSettingsScreen(
                     ToggleRow3D(
                         title = "تذكير الصلاة على النبي ﷺ",
                         subtitle = "يشتغل كل ${settings.salawatIntervalMin} دقيقة، " +
-                            "طول اليوم، صوت بس من غير إشعار",
+                            if (settings.salawatPauseEnabled) {
+                                "وساكت في فترة التوقف من " +
+                                    "${displayTime(settings.salawatPauseStart)} لحد " +
+                                    "${displayTime(settings.salawatPauseEnd)}، " +
+                                    "صوت بس من غير إشعار"
+                            } else {
+                                "طول اليوم، صوت بس من غير إشعار"
+                            },
                         checked = settings.salawatEnabled,
                         onCheckedChange = { onSetSalawat(it, null) }
                     )
@@ -1727,7 +1734,12 @@ fun SalawatSettingsScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                "الصوت بيشتغل طول اليوم بالتكرار اللي تختاره، من غير إشعار في الستارة.",
+                if (settings.salawatPauseEnabled) {
+                    "الصوت بيشتغل بالتكرار اللي تختاره برا فترة التوقف، " +
+                        "من غير إشعار في الستارة."
+                } else {
+                    "الصوت بيشتغل طول اليوم بالتكرار اللي تختاره، من غير إشعار في الستارة."
+                },
                 color = SalawatiColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -1816,6 +1828,84 @@ fun SalawatSettingsScreen(
                     }
                 }
             )
+        }
+
+        SectionTitle3D("فترة توقف التذكير")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MedallionIcon(DrawnKind.MOON, size = 44.dp, iconSize = 32.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    ToggleRow3D(
+                        title = "فترة توقف من اختياري",
+                        subtitle = if (settings.salawatPauseEnabled) {
+                            "التذكير ساكت من ${displayTime(settings.salawatPauseStart)}" +
+                                " لحد ${displayTime(settings.salawatPauseEnd)}،" +
+                                " ويكمل بعدها على طول"
+                        } else {
+                            "مقفولة: التذكير بيشتغل طول اليوم." +
+                                " فعّلها واختار وقت التذكير ميشتغلش فيه"
+                        },
+                        checked = settings.salawatPauseEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(salawatPauseEnabled = enabled) }
+                            onShowToast(
+                                if (enabled) {
+                                    "اتفعّلت فترة التوقف من " +
+                                        "${displayTime(settings.salawatPauseStart)} لحد " +
+                                        displayTime(settings.salawatPauseEnd)
+                                } else {
+                                    "اتقفلت فترة التوقف، التذكير هيشتغل طول اليوم"
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+            if (settings.salawatPauseEnabled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip3D(
+                        text = "يبدأ التوقف: ${displayTime(settings.salawatPauseStart)}",
+                        selected = false
+                    ) {
+                        val hm = PrayerTimes.parseHhMm(settings.salawatPauseStart)
+                            ?: (23 to 0)
+                        showTimePicker(context, hm.first, hm.second) { h, m ->
+                            onUpdateSettings {
+                                it.copy(
+                                    salawatPauseStart = PrayerTimes.formatHhMm(h, m)
+                                )
+                            }
+                        }
+                    }
+                    Chip3D(
+                        text = "ينتهي التوقف: ${displayTime(settings.salawatPauseEnd)}",
+                        selected = false
+                    ) {
+                        val hm = PrayerTimes.parseHhMm(settings.salawatPauseEnd)
+                            ?: (6 to 0)
+                        showTimePicker(context, hm.first, hm.second) { h, m ->
+                            onUpdateSettings {
+                                it.copy(
+                                    salawatPauseEnd = PrayerTimes.formatHhMm(h, m)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "دوس على الوقت عشان تغيّره. الفترة ممكن تعدّي نص الليل، " +
+                        "زي من 11 بالليل لحد 6 الصبح، والتذكير يكمل بعدها " +
+                        "من غير ما يتكدس. لو البداية والنهاية نفس الوقت " +
+                        "يبقى مفيش توقف.",
+                    color = SalawatiColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         SectionTitle3D("اختيار صوت التذكير")

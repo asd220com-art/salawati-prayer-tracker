@@ -341,7 +341,15 @@ data class AppSettings(
     val tasbihDailyChallengeLevel: String = "easy",
     val tasbihDailyChallengeDate: String = "",
     val tasbihDailyChallengeCounts: Map<String, Int> = emptyMap(),
-    val tasbihDailyChallengeGrantedPoints: Int = 0
+    val tasbihDailyChallengeGrantedPoints: Int = 0,
+    // v4.33 (additive): user-chosen pause window for the salawat
+    // reminder. Off by default (ALaa removed the fixed quiet hours in
+    // v4.24 and wants sound around the clock); when he turns it on he
+    // picks the start/end himself, and the window may cross midnight
+    // (e.g. 23:00 -> 06:00). Times are "HH:mm" 24h.
+    val salawatPauseEnabled: Boolean = false,
+    val salawatPauseStart: String = "23:00",
+    val salawatPauseEnd: String = "06:00"
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 

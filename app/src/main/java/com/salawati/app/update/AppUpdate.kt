@@ -62,8 +62,8 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• إصلاح رد المساعد بالنت: مفيش كلمة null تاني، واختبار الاتصال بيجرب سؤالاً صغيراً فعلياً.\n" +
-            "• محادثاتك مع المساعد بتتحفظ على جهازك وترجع لها بعد قفل التطبيق، وتقدر تمسح السجل."
+        "• فترة توقف لتذكير الصلاة على النبي ﷺ تختار وقتها بنفسك من صفحته، والتذكير ساكت فيها ويكمل بعدها.\n" +
+            "• إصلاح رد المساعد بالنت وسجل محادثاته اللي بيتحفظ على جهازك."
 
     fun currentVersion(context: Context): String {
         return try {
