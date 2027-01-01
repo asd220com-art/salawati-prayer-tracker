@@ -164,6 +164,14 @@ class PrayerStorage(context: Context) {
             st.put("customTasbihDhikr", customDhikrArr)
             st.put("tasbihStyle", p.settings.tasbihStyle)
             st.put("tasbihVibrationEnabled", p.settings.tasbihVibrationEnabled)
+            // v4.28 tasbih challenge cycle.
+            st.put("tasbihChallengeStartMillis", p.settings.tasbihChallengeStartMillis)
+            val challengeObj = JSONObject()
+            p.settings.tasbihChallengeCounts.forEach { (k, v) ->
+                if (v > 0) challengeObj.put(k, v)
+            }
+            st.put("tasbihChallengeCounts", challengeObj)
+            st.put("tasbihChallengeCompleted", p.settings.tasbihChallengeCompleted)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -293,6 +301,15 @@ class PrayerStorage(context: Context) {
                         tasbihStyle = stObj.optString("tasbihStyle", "golden"),
                         tasbihVibrationEnabled = stObj.optBoolean(
                             "tasbihVibrationEnabled", true
+                        ),
+                        tasbihChallengeStartMillis = stObj.optLong(
+                            "tasbihChallengeStartMillis", 0L
+                        ).coerceAtLeast(0L),
+                        tasbihChallengeCounts = jsonToIntMap(
+                            stObj.optJSONObject("tasbihChallengeCounts")
+                        ).filterValues { it > 0 },
+                        tasbihChallengeCompleted = stObj.optBoolean(
+                            "tasbihChallengeCompleted", false
                         )
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))

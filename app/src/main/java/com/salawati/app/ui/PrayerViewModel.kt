@@ -269,6 +269,89 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
+     * v4.28: start the tasbih challenge cycle on first sight, and renew
+     * it from zero once its 3 days pass — finished or not. An unfinished
+     * expired cycle earns nothing; a finished one already took its points
+     * and the next cycle starts here. Safe to call on every screen open.
+     */
+    fun ensureTasbihChallenge() {
+        val now = System.currentTimeMillis()
+        val st = _state.value.settings
+        val start = st.tasbihChallengeStartMillis
+        val expired = start > 0L &&
+            now >= start + com.salawati.app.model.TasbihChallenge.DURATION_MILLIS
+        if (start > 0L && start <= now && !expired) return
+        _state.update { cur ->
+            cur.copy(
+                settings = cur.settings.copy(
+                    tasbihChallengeStartMillis = now,
+                    tasbihChallengeCounts = emptyMap(),
+                    tasbihChallengeCompleted = false
+                )
+            )
+        }
+        persist()
+    }
+
+    /**
+     * v4.28: one tap counted toward the challenge. Challenge counts are
+     * separate from today's wird (daily goals and «تم» are untouched);
+     * the tap is also logged in dhikrCounts under "challenge:<id>" so
+     * statistics include it without double-counting points. Finishing
+     * all four inside the cycle grants the points exactly once.
+     */
+    fun incrementTasbihChallenge(formulaId: String) {
+        ensureTasbihChallenge()
+        val challenge = com.salawati.app.model.TasbihChallenge
+        val target = challenge.targetFor(formulaId)
+        if (target <= 0) return
+        val before = _state.value.settings
+        if (before.tasbihChallengeCompleted) return
+        val current = before.tasbihChallengeCounts[formulaId] ?: 0
+        if (current >= target) return
+        val today = _state.value.todayKey
+        var justCompleted = false
+        var finishedFormula = false
+        _state.update { st ->
+            val counts = st.settings.tasbihChallengeCounts.toMutableMap()
+            counts[formulaId] = current + 1
+            finishedFormula = current + 1 >= target
+            justCompleted = challenge.isComplete(counts)
+            val all = st.dhikrCounts.toMutableMap()
+            val day = (all[today] ?: emptyMap()).toMutableMap()
+            val statsId = "challenge:$formulaId"
+            day[statsId] = (day[statsId] ?: 0) + 1
+            all[today] = day
+            st.copy(
+                dhikrCounts = all,
+                settings = st.settings.copy(
+                    tasbihChallengeCounts = counts,
+                    tasbihChallengeCompleted = justCompleted
+                )
+            )
+        }
+        persist()
+        if (justCompleted) {
+            val granted = grantBonusXp(
+                "tasbih-challenge:${challenge.ID}:" +
+                    _state.value.settings.tasbihChallengeStartMillis,
+                challenge.POINTS
+            )
+            showToast(
+                if (granted > 0) {
+                    "ما شاء الله! أتممت التحدي (+${challenge.POINTS} نقطة) ✓ تم"
+                } else {
+                    "ما شاء الله! أتممت التحدي ✓ تم"
+                }
+            )
+        } else if (finishedFormula) {
+            val label = com.salawati.app.model.DhikrFormula
+                .fromId(formulaId)?.label ?: ""
+            showToast("أتممت $label في التحدي ✓")
+        }
+    }
+
+    /**
      * Awards bonus XP once per grant key (persisted), so resetting or
      * re-reading the same dhikr on the same day cannot farm points.
      * Returns the XP granted (0 when already granted).

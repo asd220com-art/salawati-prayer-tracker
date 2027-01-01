@@ -80,6 +80,7 @@ import androidx.core.content.ContextCompat
 import com.salawati.app.data.AdhkarCategory
 import com.salawati.app.data.AdhkarData
 import com.salawati.app.model.DhikrFormula
+import com.salawati.app.model.TasbihChallenge
 import com.salawati.app.model.Prayer
 import com.salawati.app.model.PrayerStatus
 import com.salawati.app.model.SunnahPrayer
@@ -2146,6 +2147,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTasbihStyle(
     }
 }
 
+// Challenge colours (v4.28): the challenge tile and, while it is
+// selected, the counting circle share this distinct violet.
+private val ChallengeAccent = Color(0xFFF0ABFC)
+private val ChallengeTileColors = listOf(Color(0xFF6D28D9), Color(0xFF3B0764))
+
 @Composable
 private fun TasbihCircle(
     style: TasbihStyle,
@@ -2154,9 +2160,15 @@ private fun TasbihCircle(
     label: String,
     count: Int,
     goal: Int,
-    onTap: () -> Unit
+    onTap: () -> Unit,
+    challengeMode: Boolean = false,
+    subtitle: String? = null
 ) {
-    val accent = tasbihAccent(style, done)
+    val accent = when {
+        done -> Color(0xFF3ED598)
+        challengeMode -> ChallengeAccent
+        else -> tasbihAccent(style, done)
+    }
     Box(
         modifier = Modifier
             .size(228.dp)
@@ -2166,13 +2178,38 @@ private fun TasbihCircle(
                 spotColor = accent.copy(alpha = 0.65f)
             )
             .clip(CircleShape)
-            .background(Brush.radialGradient(tasbihBg(style)))
+            .background(
+                Brush.radialGradient(
+                    if (challengeMode) ChallengeTileColors else tasbihBg(style)
+                )
+            )
             .border(2.5.dp, accent.copy(alpha = 0.8f), CircleShape)
             .clickable { onTap() },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(216.dp)) {
-            drawTasbihStyle(style, fraction, done)
+            if (challengeMode) {
+                // Challenge ring in the tile's violet (green when done).
+                val r = size.minDimension / 2f
+                drawArc(
+                    color = Color.White.copy(alpha = 0.18f),
+                    startAngle = -90f, sweepAngle = 360f, useCenter = false,
+                    topLeft = Offset(center.x - r * 0.92f, center.y - r * 0.92f),
+                    size = Size(r * 1.84f, r * 1.84f),
+                    style = Stroke(width = r * 0.05f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = accent,
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(center.x - r * 0.92f, center.y - r * 0.92f),
+                    size = Size(r * 1.84f, r * 1.84f),
+                    style = Stroke(width = r * 0.05f, cap = StrokeCap.Round)
+                )
+            } else {
+                drawTasbihStyle(style, fraction, done)
+            }
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -2195,7 +2232,7 @@ private fun TasbihCircle(
                 color = accent
             )
             Text(
-                if (done) "✓ تم ورد اليوم — اضغط للزيادة"
+                subtitle ?: if (done) "✓ تم ورد اليوم — اضغط للزيادة"
                 else "هدف اليوم $goal — اضغط للعدّ",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -2384,7 +2421,9 @@ fun TasbeehScreen(
     onAddCustom: (String, Int) -> String,
     onDeleteCustom: (String) -> Unit,
     onResetToday: (String) -> Unit,
-    onUpdateSettings: ((com.salawati.app.model.AppSettings) -> com.salawati.app.model.AppSettings) -> Unit
+    onUpdateSettings: ((com.salawati.app.model.AppSettings) -> com.salawati.app.model.AppSettings) -> Unit,
+    onEnsureChallenge: () -> Unit = {},
+    onIncrementChallenge: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings = state.settings
@@ -2406,6 +2445,57 @@ fun TasbeehScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var showTasbihSettings by remember { mutableStateOf(false) }
     val tasbihStyle = TasbihStyle.fromId(settings.tasbihStyle)
+
+    // Challenge (v4.28): 3-day cycle under the grid. Selecting its tile
+    // recolours the circle violet and taps count toward the challenge,
+    // separate from today's wird.
+    var challengeSelected by remember { mutableStateOf(false) }
+    var challengeFormulaId by remember { mutableStateOf<String?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        onEnsureChallenge()
+        while (true) {
+            delay(30_000)
+            nowMillis = System.currentTimeMillis()
+            onEnsureChallenge()
+        }
+    }
+    val challengeCounts = settings.tasbihChallengeCounts
+    val challengeCompleted = settings.tasbihChallengeCompleted ||
+        TasbihChallenge.isComplete(challengeCounts)
+    val challengeStart = settings.tasbihChallengeStartMillis
+    val challengeRemaining = if (challengeStart > 0L) {
+        (challengeStart + TasbihChallenge.DURATION_MILLIS - nowMillis)
+            .coerceAtLeast(0L)
+    } else {
+        TasbihChallenge.DURATION_MILLIS
+    }
+    val challengeRemainingText = run {
+        val totalMinutes = (challengeRemaining / 60_000L).toInt()
+        val days = totalMinutes / (24 * 60)
+        val hours = (totalMinutes % (24 * 60)) / 60
+        val minutes = totalMinutes % 60
+        when {
+            days > 0 -> "باقي $days يوم و$hours ساعة"
+            hours > 0 -> "باقي $hours ساعة و$minutes دقيقة"
+            else -> "باقي $minutes دقيقة"
+        }
+    }
+    val challengeFormula = run {
+        val picked = challengeFormulaId?.let { DhikrFormula.fromId(it) }
+        if (picked != null &&
+            (challengeCounts[picked.id] ?: 0) < TasbihChallenge.targetFor(picked.id)
+        ) {
+            picked
+        } else {
+            TasbihChallenge.currentFormula(challengeCounts)
+        }
+    }
+    val challengeCount = challengeCounts[challengeFormula.id] ?: 0
+    val challengeGoal = TasbihChallenge.targetFor(challengeFormula.id)
+    val challengeTotalDone = TasbihChallenge.items.sumOf { (formula, target) ->
+        (challengeCounts[formula.id] ?: 0).coerceAtMost(target)
+    }
 
     Column(
         modifier = Modifier
@@ -2447,21 +2537,51 @@ fun TasbeehScreen(
         ) {
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Counting circle in the middle of the page, in the chosen style.
+        // Counting circle in the middle of the page, in the chosen style;
+        // in challenge mode it takes the challenge tile's violet colour.
         TasbihCircle(
             style = tasbihStyle,
-            fraction = (selectedCount.toFloat() / selectedGoal).coerceIn(0f, 1f),
-            done = selectedDone,
-            label = selected.label,
-            count = selectedCount,
-            goal = selectedGoal,
+            fraction = if (challengeSelected) {
+                (challengeCount.toFloat() / challengeGoal).coerceIn(0f, 1f)
+            } else {
+                (selectedCount.toFloat() / selectedGoal).coerceIn(0f, 1f)
+            },
+            done = if (challengeSelected) {
+                challengeCompleted || challengeCount >= challengeGoal
+            } else {
+                selectedDone
+            },
+            label = if (challengeSelected) challengeFormula.label else selected.label,
+            count = if (challengeSelected) challengeCount else selectedCount,
+            goal = if (challengeSelected) challengeGoal else selectedGoal,
+            challengeMode = challengeSelected,
+            subtitle = if (challengeSelected) {
+                if (challengeCompleted) {
+                    "✓ تم التحدي — +${TasbihChallenge.POINTS} نقطة"
+                } else {
+                    "التحدي: $challengeCount / $challengeGoal — $challengeRemainingText"
+                }
+            } else {
+                null
+            },
             onTap = {
-                onIncrementDhikr(selected.id)
-                if (settings.tasbihVibrationEnabled) {
-                    if (selectedCount + 1 == selectedGoal) {
-                        vibrate(context, 220)
-                    } else {
-                        vibrate(context, 18)
+                if (challengeSelected) {
+                    onIncrementChallenge(challengeFormula.id)
+                    if (settings.tasbihVibrationEnabled) {
+                        if (challengeCount + 1 >= challengeGoal) {
+                            vibrate(context, 220)
+                        } else {
+                            vibrate(context, 18)
+                        }
+                    }
+                } else {
+                    onIncrementDhikr(selected.id)
+                    if (settings.tasbihVibrationEnabled) {
+                        if (selectedCount + 1 == selectedGoal) {
+                            vibrate(context, 220)
+                        } else {
+                            vibrate(context, 18)
+                        }
                     }
                 }
             }
@@ -2513,7 +2633,7 @@ fun TasbeehScreen(
                             val count = todayCounts[item.id] ?: 0
                             val goal = settings.tasbihTargetFor(item.id)
                             val done = count >= goal
-                            val isSelected = item.id == selected.id
+                            val isSelected = !challengeSelected && item.id == selected.id
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -2623,6 +2743,221 @@ fun TasbeehScreen(
                     }
                 }
             }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Challenge tile (v4.28): under the adhkar grid, in its own
+        // violet so it stands apart. Tapping it (or one of its four
+        // adhkar) selects the challenge and recolours the circle.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    12.dp, RoundedCornerShape(22.dp),
+                    ambientColor = Color(0xFF7C3AED).copy(alpha = 0.55f),
+                    spotColor = Color(0xFF7C3AED).copy(alpha = 0.6f)
+                )
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.verticalGradient(ChallengeTileColors))
+                .border(
+                    if (challengeSelected || challengeCompleted) 2.dp else 1.5.dp,
+                    if (challengeCompleted) Color(0xFF3ED598) else ChallengeAccent,
+                    RoundedCornerShape(22.dp)
+                )
+                .clickable {
+                    challengeSelected = true
+                    challengeFormulaId = null
+                }
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    TasbihChallenge.TITLE,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+                if (challengeCompleted) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF3ED598))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "✓ تم",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF06301C)
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(ChallengeAccent)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "+${TasbihChallenge.POINTS} نقطة",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF3B0764)
+                        )
+                    }
+                }
+            }
+            Text(
+                if (challengeCompleted) {
+                    "أتممت التحدي وخدت ${TasbihChallenge.POINTS} نقطة، " +
+                        "والتحدي الجديد يبدأ بعد $challengeRemainingText"
+                } else {
+                    "$challengeRemainingText — لو خلصته قبل ما يعدّوا " +
+                        "تاخد ${TasbihChallenge.POINTS} نقطة، ولو عدّوا " +
+                        "ولسه ما خلصش يعيد من الأول"
+                },
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFE9D5FF)
+            )
+            TasbihChallenge.items.chunked(2).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    rowItems.forEach { (formula, target) ->
+                        val c = (challengeCounts[formula.id] ?: 0)
+                            .coerceAtMost(target)
+                        val itemDone = c >= target
+                        val isCurrent = challengeSelected &&
+                            !challengeCompleted &&
+                            formula.id == challengeFormula.id
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Color.White.copy(
+                                        alpha = if (isCurrent) 0.16f else 0.07f
+                                    )
+                                )
+                                .border(
+                                    if (isCurrent || itemDone) 1.5.dp else 1.dp,
+                                    when {
+                                        itemDone -> Color(0xFF3ED598)
+                                        isCurrent -> ChallengeAccent
+                                        else -> Color.White.copy(alpha = 0.25f)
+                                    },
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    challengeSelected = true
+                                    challengeFormulaId = formula.id
+                                }
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    formula.label,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SalawatiColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (itemDone) {
+                                    Text(
+                                        "✓ تم",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color(0xFF3ED598)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "$c / $target",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (itemDone) Color(0xFF3ED598)
+                                else ChallengeAccent
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White.copy(alpha = 0.15f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(
+                                            (c.toFloat() / target)
+                                                .coerceIn(0f, 1f)
+                                        )
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            if (itemDone) Color(0xFF3ED598)
+                                            else ChallengeAccent
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.15f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(
+                            (challengeTotalDone.toFloat() /
+                                TasbihChallenge.totalTarget).coerceIn(0f, 1f)
+                        )
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (challengeCompleted) Color(0xFF3ED598)
+                            else ChallengeAccent
+                        )
+                )
+            }
+            Text(
+                when {
+                    challengeCompleted ->
+                        "المجموع $challengeTotalDone / ${TasbihChallenge.totalTarget} — ✓ تم"
+                    challengeSelected ->
+                        "بيتعدّ دلوقتي: ${challengeFormula.label} — " +
+                            "المجموع $challengeTotalDone / ${TasbihChallenge.totalTarget}"
+                    else ->
+                        "دوس على التحدي عشان تعدّه، ودوس على أي ذكر جواه " +
+                            "عشان تختاره — المجموع $challengeTotalDone / " +
+                            "${TasbihChallenge.totalTarget}"
+                },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFE9D5FF),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         Spacer(modifier = Modifier.height(14.dp))
         Text(
@@ -2760,6 +3095,7 @@ fun TasbeehScreen(
                     onClick = {
                         if (goal != null) onSetTarget(item.id, goal)
                         selectedId = item.id
+                        challengeSelected = false
                         dialogItem = null
                     },
                     enabled = goal != null
@@ -2848,6 +3184,7 @@ fun TasbeehScreen(
                     onClick = {
                         if (canAdd) {
                             selectedId = onAddCustom(newName, newGoal ?: 33)
+                            challengeSelected = false
                             showAddDialog = false
                         }
                     },

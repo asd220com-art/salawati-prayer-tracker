@@ -586,7 +586,9 @@ private fun SalawatiApp(
                             onAddCustom = { name, target -> vm.addCustomDhikr(name, target) },
                             onDeleteCustom = { vm.deleteCustomDhikr(it) },
                             onResetToday = { vm.resetDhikrToday(it) },
-                            onUpdateSettings = vm::updateSettings
+                            onUpdateSettings = vm::updateSettings,
+                            onEnsureChallenge = vm::ensureTasbihChallenge,
+                            onIncrementChallenge = { vm.incrementTasbihChallenge(it) }
                         )
                         AppTab.STATS -> StatsV3Screen(
                             state = state,

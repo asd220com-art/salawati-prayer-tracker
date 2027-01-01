@@ -103,7 +103,11 @@ private fun periodData(state: UiState, keys: List<String>): PeriodData {
         if (state.adhkarDone[key]?.contains("evening") == true) masaa++
         sunnah += state.sunnah[key]?.count { it in SUNNAH_IDS } ?: 0
         state.dhikrCounts[key]?.forEach { (fid, count) ->
-            byFormula[fid] = (byFormula[fid] ?: 0) + count
+            // Challenge taps (v4.28) log under "challenge:<id>" so they
+            // stay out of the daily wird; statistics fold them back into
+            // their formula's row.
+            val mergedId = fid.removePrefix("challenge:")
+            byFormula[mergedId] = (byFormula[mergedId] ?: 0) + count
         }
     }
     return PeriodData(

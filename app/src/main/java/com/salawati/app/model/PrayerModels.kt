@@ -322,7 +322,13 @@ data class AppSettings(
     val customTasbihDhikr: List<CustomDhikr> = emptyList(),
     // v4.27 (additive): chosen tasbih circle style id + tap vibration.
     val tasbihStyle: String = "golden",
-    val tasbihVibrationEnabled: Boolean = true
+    val tasbihVibrationEnabled: Boolean = true,
+    // v4.28 (additive): first tasbih challenge cycle. Start millis of the
+    // current 3-day cycle (0 = not started yet), per-formula counts inside
+    // the cycle, and whether the cycle was finished (points granted once).
+    val tasbihChallengeStartMillis: Long = 0L,
+    val tasbihChallengeCounts: Map<String, Int> = emptyMap(),
+    val tasbihChallengeCompleted: Boolean = false
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 
@@ -366,6 +372,41 @@ enum class DhikrFormula(val id: String, val label: String) {
     companion object {
         fun fromId(id: String?): DhikrFormula? = entries.firstOrNull { it.id == id }
     }
+}
+
+/**
+ * The tasbih challenge (v4.28): one 3-day cycle, renewed from zero when
+ * the cycle ends unfinished, worth [POINTS] once when finished in time.
+ * First challenge (ALaa): 1000 each of subhan / istighfar / hamd / takbir.
+ * Kept as a definition list so later challenges can be added.
+ */
+object TasbihChallenge {
+    const val ID = "first_4000"
+    const val TITLE = "تحدي الثلاثة أيام"
+    const val POINTS = 4000
+    const val DURATION_MILLIS: Long = 3L * 24 * 60 * 60 * 1000
+
+    /** formula -> target count inside one cycle. */
+    val items: List<Pair<DhikrFormula, Int>> = listOf(
+        DhikrFormula.SUBHAN to 1000,
+        DhikrFormula.ISTIGHFAR to 1000,
+        DhikrFormula.HAMD to 1000,
+        DhikrFormula.TAKBIR to 1000
+    )
+
+    val totalTarget: Int get() = items.sumOf { it.second }
+
+    fun targetFor(formulaId: String): Int =
+        items.firstOrNull { it.first.id == formulaId }?.second ?: 0
+
+    fun isComplete(counts: Map<String, Int>): Boolean =
+        items.all { (formula, target) -> (counts[formula.id] ?: 0) >= target }
+
+    /** First unfinished formula, for auto-advance while counting. */
+    fun currentFormula(counts: Map<String, Int>): DhikrFormula =
+        items.firstOrNull { (formula, target) ->
+            (counts[formula.id] ?: 0) < target
+        }?.first ?: items.last().first
 }
 
 data class PrayerCounts(
