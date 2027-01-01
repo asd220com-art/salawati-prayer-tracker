@@ -106,6 +106,7 @@ import com.salawati.app.ui.screens.ZadRobotIcon
 import com.salawati.app.ui.screens.AppTab
 import com.salawati.app.ui.screens.HomeScreen
 import com.salawati.app.ui.screens.MoreScreen
+import com.salawati.app.ui.screens.PointsScreen
 import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
 import com.salawati.app.ui.screens.PrayerTabScreen
@@ -227,7 +228,8 @@ private enum class SubPage(val title: String) {
     QIBLA("اتجاه القبلة"),
     ASSISTANT("مساعد زاد"),
     SALAWAT_SETTINGS("تذكير الصلاة على النبي ﷺ"),
-    ADHAN_LIBRARY("مكتبة أصوات المؤذنين")
+    ADHAN_LIBRARY("مكتبة أصوات المؤذنين"),
+    POINTS("نقاطي")
 }
 
 /** One entry in the real back stack: a bottom-nav tab, a sub page, or an adhkar reader. */
@@ -398,8 +400,23 @@ private fun SalawatiApp(
                             ProfileScreen(
                                 state = state,
                                 onSaveName = vm::setProfileName,
-                                onSelectAvatar = vm::setAvatar
+                                onSelectAvatar = vm::setAvatar,
+                                onGoogleSignedIn = vm::onGoogleSignedIn,
+                                onRequestSignOut = {
+                                    confirmDialog = ConfirmDialogState(
+                                        title = "تسجيل الخروج",
+                                        message = "سيتم تسجيل الخروج من حساب جوجل على هذا الجهاز، وستبقى بيانات صلواتك محفوظة على الجهاز وعلى حسابك.",
+                                        confirmText = "خروج",
+                                        onConfirm = {
+                                            GoogleAuthManager.signOut(context) { vm.signOutProfile() }
+                                        }
+                                    )
+                                },
+                                onOpenPoints = { push(Dest.Sub(SubPage.POINTS)) }
                             )
+                        }
+                        SubPage.POINTS -> SubPageScaffold(title = SubPage.POINTS.title, onBack = { goBack() }) {
+                            PointsScreen(state = state)
                         }
                         SubPage.MORE -> SubPageScaffold(title = SubPage.MORE.title, onBack = { goBack() }) {
                             MoreScreen(
@@ -538,7 +555,8 @@ private fun SalawatiApp(
                             onTogglePrayer = { prayer ->
                                 vm.goToToday()
                                 activePrayerSheet = prayer
-                            }
+                            },
+                            onOpenPoints = { push(Dest.Sub(SubPage.POINTS)) }
                         )
                         AppTab.PRAYER -> PrayerTabScreen(
                             state = state,
@@ -613,11 +631,16 @@ private fun SalawatiApp(
                 }
             }
 
-            BottomNav3D(
-                tab = (backStack.lastOrNull { it is Dest.Tab } as? Dest.Tab)?.tab ?: AppTab.HOME,
-                subPageOpen = current !is Dest.Tab,
-                onSelect = { push(Dest.Tab(it)) }
-            )
+            // Hidden on the assistant page (v4.34): its height used to
+            // sit as an empty strip between the writing box and the
+            // keyboard. The assistant has its own back arrow.
+            if (current != Dest.Sub(SubPage.ASSISTANT)) {
+                BottomNav3D(
+                    tab = (backStack.lastOrNull { it is Dest.Tab } as? Dest.Tab)?.tab ?: AppTab.HOME,
+                    subPageOpen = current !is Dest.Tab,
+                    onSelect = { push(Dest.Tab(it)) }
+                )
+            }
         }
 
         PrayerStatusSheet(

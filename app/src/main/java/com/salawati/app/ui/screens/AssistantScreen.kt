@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -264,6 +265,10 @@ fun AssistantScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // Writing box glued above the keyboard (v4.34): nav-bar
+            // padding only, imePadding lifts it exactly onto the
+            // keyboard; the bottom nav is hidden on this page.
+            .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 14.dp)
     ) {
@@ -1375,7 +1380,7 @@ private fun assistantAnswer(state: UiState, rawQuery: String): AssistantReply {
             val sound = settings.adhanSoundName.ifBlank { "الصوت الافتراضي" }
             val fajr = settings.fajrAdhanSoundName.ifBlank { "نفس صوت باقي الصلوات" }
             AssistantReply(
-                "من خانة الصلاة دوس أيقونة الترس فوق، هتلاقي اختيار صوت المؤذن وشريط «حجم صوت الأذان». " +
+                "من خانة الصلاة دوس أيقونة الترس فوق، هتلاقي اختيار صوت المؤذن وشريط «حجم صوت الأذان والتذكيرات» اللي بيتحكم في الأذان والصلاة على النبي واقتراب الصلاة والإقامة. " +
                     "حالياً الصوت: $sound، وحجم الصوت ${settings.adhanVolumePercent}٪، " +
                     "وصوت أذان الفجر: $fajr. تقدر تختار ملف صوت من جهازك لكل واحد فيهم لوحده.",
                 AssistantAction.PRAYER_SETTINGS

@@ -142,6 +142,7 @@ class PrayerStorage(context: Context) {
             st.put("salawatPauseEnabled", p.settings.salawatPauseEnabled)
             st.put("salawatPauseStart", p.settings.salawatPauseStart)
             st.put("salawatPauseEnd", p.settings.salawatPauseEnd)
+            st.put("prayerTimeOffsetSeconds", p.settings.prayerTimeOffsetSeconds)
             st.put("salawatSoundUri", p.settings.salawatSoundUri)
             st.put("salawatSoundName", p.settings.salawatSoundName)
             st.put("iqamaEnabled", p.settings.iqamaEnabled)
@@ -306,6 +307,9 @@ class PrayerStorage(context: Context) {
                             .ifBlank { "23:00" },
                         salawatPauseEnd = stObj.optString("salawatPauseEnd", "06:00")
                             .ifBlank { "06:00" },
+                        prayerTimeOffsetSeconds = stObj.optInt(
+                            "prayerTimeOffsetSeconds", 0
+                        ).coerceIn(-300, 300),
                         salawatSoundUri = stObj.optString("salawatSoundUri", ""),
                         salawatSoundName = stObj.optString("salawatSoundName", ""),
                         iqamaEnabled = stObj.optBoolean("iqamaEnabled", false),
@@ -319,7 +323,7 @@ class PrayerStorage(context: Context) {
                         customTasbihDhikr = parseCustomDhikr(
                             stObj.optJSONArray("customTasbihDhikr")
                         ),
-                        tasbihStyle = stObj.optString("tasbihStyle", "golden"),
+                        tasbihStyle = stObj.optString("tasbihStyle", "hilal"),
                         tasbihVibrationEnabled = stObj.optBoolean(
                             "tasbihVibrationEnabled", true
                         ),

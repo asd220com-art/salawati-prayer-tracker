@@ -99,7 +99,7 @@ object ReminderScheduler {
         // Never arm an alarm in the past: Android would deliver it
         // immediately, which is how stale adhans used to burst out
         // one after another when the app was opened late.
-        if (triggerAt <= System.currentTimeMillis() + 1_000L) return
+        if (triggerAt <= System.currentTimeMillis() + 250L) return
         val am = alarmManager(context)
         if (alarmClock) {
             // Prayer alarms (adhan / pre-prayer / iqama) ride
@@ -717,13 +717,16 @@ class ReminderReceiver : BroadcastReceiver() {
                         // User's own file every interval; if it was moved
                         // or deleted, fall back to the embedded voice,
                         // then to the spoken reminder.
-                        SalawatSoundPlayback.play(context, settings.salawatSoundUri) {
-                            playEmbeddedSalawat(context)
+                        SalawatSoundPlayback.play(
+                            context, settings.salawatSoundUri,
+                            volumePercent = settings.adhanVolumePercent
+                        ) {
+                            playEmbeddedSalawat(context, settings)
                         }
                     } else {
                         // Default: the salawat voice embedded in the
                         // app itself, offline, no file needed.
-                        playEmbeddedSalawat(context)
+                        playEmbeddedSalawat(context, settings)
                     }
                 }
                 ReminderScheduler.scheduleSalawat(context, settings)
@@ -844,16 +847,16 @@ class ReminderReceiver : BroadcastReceiver() {
         val graceMs = 2 * 60_000L
         if (now < intended - 60_000L || now > intended + graceMs) return false
         val prefs = context.getSharedPreferences("zad_adhan_guard", Context.MODE_PRIVATE)
-        val key = "fired_${prayer.id}_${intended / 60_000L}"
+        val key = "fired_${prayer.id}_${intended / 1000L}"
         if (prefs.getBoolean(key, false)) return false
         prefs.edit().putBoolean(key, true).apply()
         return true
     }
 
     /**
-     * Heads-up adhan alert: small banner from the top of the screen while
-     * the user is in another app (no full-screen intent, nothing is
-     * forced open), titled «حان الآن موعد أذان الفجر» with a working
+     * Adhan alert: heads-up banner while unlocked, and a medium
+     * centred box over the lock screen via full-screen intent
+     * (v4.34), titled «حان الآن موعد أذان الفجر» with a working
      * «إيقاف الأذان» action. Expanding it shows the navy/gold banner art.
      * How long it peeks and whether it peeks at all still depends on the
      * device/OEM and the user's channel settings.
@@ -899,6 +902,19 @@ class ReminderReceiver : BroadcastReceiver() {
                 null
             }
         }
+        // Medium centred box over the lock screen (v4.34): when the
+        // screen is off/locked the full-screen intent brings up
+        // AdhanAlertActivity; while unlocked it stays a heads-up.
+        val alertIntent = Intent(context, AdhanAlertActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AdhanAlertActivity.EXTRA_PRAYER_NAME, prayer.arabicName)
+            putExtra(AdhanAlertActivity.EXTRA_IS_IQAMA, isIqama)
+            putExtra(AdhanAlertActivity.EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        val alertPending = PendingIntent.getActivity(
+            context, notificationId + 500, alertIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = NotificationCompat.Builder(
             context,
             if (isIqama) {
@@ -907,6 +923,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 ReminderScheduler.CHANNEL_ADHAN_CUSTOM
             }
         )
+            .setFullScreenIntent(alertPending, true)
             .setSmallIcon(R.drawable.ic_stat_adhan)
             .setContentTitle(title)
             .setContentText(text)
@@ -996,13 +1013,16 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     /** Embedded salawat voice; TTS only if decoding somehow fails. */
-    private fun playEmbeddedSalawat(context: Context) {
+    private fun playEmbeddedSalawat(context: Context, settings: AppSettings) {
         val uri = EmbeddedSounds.uri(context, EmbeddedSounds.SALAWAT)
         if (uri == null) {
             speakSalawat(context)
             return
         }
-        SalawatSoundPlayback.play(context, uri.toString()) {
+        SalawatSoundPlayback.play(
+            context, uri.toString(),
+            volumePercent = settings.adhanVolumePercent
+        ) {
             speakSalawat(context)
         }
     }

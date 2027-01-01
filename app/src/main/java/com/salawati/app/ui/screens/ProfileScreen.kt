@@ -21,6 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.salawati.app.data.GoogleAuthManager
+import com.salawati.app.model.UserProfile
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +59,7 @@ import com.salawati.app.ui.components.rememberSessionScrollState
 import com.salawati.app.ui.theme.SalawatiColors
 
 /** People avatars drawn with Compose Canvas inside [AvatarCircle]. */
-enum class PersonAvatar { MAN, WOMAN, YOUTH, GIRL, ELDER }
+enum class PersonAvatar { MAN, WOMAN, YOUTH, GIRL, ELDER, BOY, IMAM, WOMAN2, MAN2 }
 
 /** Ready-made avatar choices drawn in the navy/gold identity. */
 data class AvatarOption(
@@ -71,6 +75,10 @@ val AVATAR_OPTIONS = listOf(
     AvatarOption("youth", "شاب", null, PersonAvatar.YOUTH),
     AvatarOption("girl", "فتاة", null, PersonAvatar.GIRL),
     AvatarOption("elder", "شيخ", null, PersonAvatar.ELDER),
+    AvatarOption("boy", "ولد", null, PersonAvatar.BOY),
+    AvatarOption("imam", "إمام", null, PersonAvatar.IMAM),
+    AvatarOption("woman2", "محجبة", null, PersonAvatar.WOMAN2),
+    AvatarOption("man2", "رجل بعمامة", null, PersonAvatar.MAN2),
     AvatarOption("letter", "حرف اسمي", null),
     AvatarOption("mosque", "مسجد", DrawnKind.MOSQUE),
     AvatarOption("moon", "هلال", DrawnKind.MOON),
@@ -156,8 +164,25 @@ fun AvatarCircle(
 fun ProfileScreen(
     state: UiState,
     onSaveName: (String) -> Unit,
-    onSelectAvatar: (String) -> Unit
+    onSelectAvatar: (String) -> Unit,
+    onGoogleSignedIn: (UserProfile) -> Unit = {},
+    onRequestSignOut: () -> Unit = {},
+    onOpenPoints: () -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showAllAvatars by remember { mutableStateOf(false) }
+    var signInError by remember { mutableStateOf<String?>(null) }
+    val signInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val profile = GoogleAuthManager.accountFromResult(result.data)
+        if (profile != null) {
+            signInError = null
+            onGoogleSignedIn(profile)
+        } else {
+            signInError = "ما تمش تسجيل الدخول، جرّب تاني"
+        }
+    }
     val name = resolvedProfileName(state)
     var nameInput by remember(state.settings.profileName) { mutableStateOf(name) }
     val prof = state.settings.userProfile
@@ -178,8 +203,6 @@ fun ProfileScreen(
             .then(if (bigFont) Modifier.verticalScroll(profileScroll) else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        ScreenHeader3D("بروفايلي")
-
         Card3D(contentPadding = 12.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AvatarCircle(
@@ -211,7 +234,7 @@ fun ProfileScreen(
                     )
                     Spacer(modifier = Modifier.height(7.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        StatPill("نقاطي ♛ ${rewards.xp}")
+                        StatPill("نقاطي ♛ ${rewards.xp}") { onOpenPoints() }
                         StatPill("سلسلة الأيام $streak")
                     }
                 }
@@ -285,7 +308,8 @@ fun ProfileScreen(
                 )
             }
             Spacer(modifier = Modifier.height(9.dp))
-            AVATAR_OPTIONS.chunked(5).forEachIndexed { rowIndex, rowOptions ->
+            (if (showAllAvatars) AVATAR_OPTIONS else AVATAR_OPTIONS.take(10))
+                .chunked(5).forEachIndexed { rowIndex, rowOptions ->
                 if (rowIndex > 0) Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     rowOptions.forEach { option ->
@@ -318,15 +342,115 @@ fun ProfileScreen(
                     repeat(5 - rowOptions.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
             }
+            Spacer(modifier = Modifier.height(9.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(SalawatiColors.Gold.copy(alpha = 0.12f))
+                    .border(
+                        1.dp, SalawatiColors.Gold.copy(alpha = 0.45f),
+                        RoundedCornerShape(14.dp)
+                    )
+                    .clickable { showAllAvatars = !showAllAvatars }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (showAllAvatars) "عرض أقل ‹" else "عرض المزيد من الشخصيات ›",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = SalawatiColors.Gold
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Sign in / out box (v4.34): same Google flow as Settings,
+        // data stays on the device either way.
+        Card3D(contentPadding = 12.dp) {
+            if (prof.signedIn) {
+                Text(
+                    "مسجل بحساب جوجل",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+                Text(
+                    prof.email.ifBlank { prof.displayName },
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(9.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFFE05B5B), Color(0xFFB03030))
+                            )
+                        )
+                        .clickable { onRequestSignOut() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "تسجيل الخروج",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White
+                    )
+                }
+                Text(
+                    "بيانات صلواتك هتفضل محفوظة على الجهاز وعلى حسابك.",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary,
+                    modifier = Modifier.padding(top = 7.dp)
+                )
+            } else {
+                Text(
+                    "مش مسجل بحساب",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+                Text(
+                    "سجل بحساب جوجل عشان نسختك الاحتياطية تتحفظ على حسابك.",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(9.dp))
+                GoldButton3D(text = "تسجيل الدخول بحساب جوجل") {
+                    signInError = null
+                    signInLauncher.launch(GoogleAuthManager.signInIntent(context))
+                }
+                if (signInError != null) {
+                    Text(
+                        signInError!!,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFF8A8A),
+                        modifier = Modifier.padding(top = 7.dp)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
     }
 }
 
 @Composable
-private fun StatPill(text: String) {
+private fun StatPill(text: String, onClick: (() -> Unit)? = null) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .background(SalawatiColors.Gold.copy(alpha = 0.14f))
             .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -657,6 +781,90 @@ private fun DrawScope.drawPersonAvatar(person: PersonAvatar) {
             // Lens glint
             lineF(0.395f, 0.462f, 0.435f, 0.408f, Color.White.copy(alpha = 0.35f), 0.014f)
             lineF(0.545f, 0.462f, 0.585f, 0.408f, Color.White.copy(alpha = 0.35f), 0.014f)
+        PersonAvatar.BOY -> {
+            val skinL = Color(0xFFFBD9AE); val skinM = Color(0xFFF2BE86); val skinS = Color(0xFFD69C66)
+            val hair = Color(0xFF3A2413); val hairLight = Color(0xFF5C3B20)
+            bust(Color(0xFF3ED598), Color(0xFF1E8A5F))
+            neck(skinM, skinS)
+            ears(skinM, skinS)
+            head(skinL, skinM, skinS, cy = 0.44f, rx = 0.205f, ry = 0.215f)
+            arcF(0.5f, 0.43f, 0.212f, 0.222f, 178f, 184f, hair, 0.088f)
+            arcF(0.5f, 0.405f, 0.185f, 0.195f, 205f, 110f, Color.White.copy(alpha = 0.22f), 0.030f)
+            faceFeatures(
+                browColor = hair, lipColor = Color(0xFFB05A44),
+                eyeScale = 1.3f, cheekAlpha = 0.45f, mouthY = 0.565f
+            )
+            ovalF(0.5f, 0.80f, 0.045f, 0.045f, SalawatiColors.Gold)
+            ovalF(0.515f, 0.79f, 0.038f, 0.038f, Color(0xFF2AA876))
+        }
+
+        PersonAvatar.IMAM -> {
+            val skinL = Color(0xFFF3C294); val skinM = Color(0xFFE0A26E); val skinS = Color(0xFFB97A4A)
+            val hair = Color(0xFF241610); val hairLight = Color(0xFF40301F)
+            bust(Color(0xFF173B2A), Color(0xFF0A2016))
+            lineF(0.5f, 0.74f, 0.5f, 1.0f, SalawatiColors.Gold.copy(alpha = 0.85f), 0.016f)
+            neck(skinM, skinS)
+            ears(skinM, skinS)
+            ovalF(0.5f, 0.55f, 0.205f, 0.195f, vGradF(hairLight, Color(0xFF140B05), 0.40f, 0.75f))
+            head(skinL, skinM, skinS, cy = 0.415f, rx = 0.190f, ry = 0.218f)
+            val s = size.minDimension
+            drawArc(
+                brush = vGradF(Color.White, Color(0xFFD8DEEA), 0.10f, 0.34f),
+                startAngle = 180f, sweepAngle = 180f, useCenter = true,
+                topLeft = Offset(0.275f * s, 0.105f * s),
+                size = Size(0.45f * s, 0.42f * s)
+            )
+            arcF(0.5f, 0.315f, 0.225f, 0.210f, 180f, 180f, SalawatiColors.GoldDeep, 0.030f)
+            ovalF(0.5f, 0.165f, 0.028f, 0.028f, SalawatiColors.Gold)
+            ovalF(0.510f, 0.158f, 0.023f, 0.023f, Color(0xFFF4F6FB))
+            faceFeatures(browColor = hair, lipColor = Color(0xFF8A4B34), mouthY = 0.552f)
+            arcF(0.468f, 0.532f, 0.036f, 0.020f, 15f, 150f, hair, 0.026f)
+            arcF(0.532f, 0.532f, 0.036f, 0.020f, 15f, 150f, hair, 0.026f)
+        }
+
+        PersonAvatar.WOMAN2 -> {
+            val skinL = Color(0xFFF8D3AC); val skinM = Color(0xFFF0BC8C); val skinS = Color(0xFFCE9160)
+            val hijabL = Color(0xFF8A5FBF); val hijabD = Color(0xFF4A2E7A)
+            bust(Color(0xFF2E2A6E), Color(0xFF181445))
+            ovalF(0.5f, 0.82f, 0.35f, 0.40f, vGradF(hijabL, hijabD, 0.48f, 1.05f))
+            ovalF(0.5f, 0.43f, 0.288f, 0.328f, skinBrush(hijabL, Color(0xFF6B45A8), hijabD))
+            arcF(0.5f, 0.80f, 0.27f, 0.30f, 35f, 110f, Color.Black.copy(alpha = 0.18f), 0.022f)
+            arcF(0.5f, 0.80f, 0.20f, 0.23f, 40f, 100f, Color.White.copy(alpha = 0.16f), 0.018f)
+            for ((dx, dy) in listOf(-0.20f to 0.72f, 0.20f to 0.72f, -0.13f to 0.86f, 0.13f to 0.86f)) {
+                ovalF(0.5f + dx, dy, 0.012f, 0.012f, SalawatiColors.Gold.copy(alpha = 0.85f))
+            }
+            head(skinL, skinM, skinS, cy = 0.43f, rx = 0.190f, ry = 0.222f)
+            arcF(0.5f, 0.43f, 0.202f, 0.234f, 0f, 360f, SalawatiColors.Gold.copy(alpha = 0.85f), 0.013f)
+            arcF(0.5f, 0.43f, 0.188f, 0.220f, 183f, 174f, Color(0xFF2E1A52), 0.040f)
+            faceFeatures(
+                browColor = Color(0xFF4A2C17), lipColor = Color(0xFFB84A68),
+                cheekAlpha = 0.32f, lashes = true, fullLips = true, mouthY = 0.555f
+            )
+            ovalF(0.665f, 0.735f, 0.028f, 0.028f, SalawatiColors.Gold)
+            ovalF(0.665f, 0.735f, 0.014f, 0.014f, Color(0xFF6B45A8))
+        }
+
+        PersonAvatar.MAN2 -> {
+            val skinL = Color(0xFFF0BE8E); val skinM = Color(0xFFDE9E64); val skinS = Color(0xFFB4743E)
+            val hair = Color(0xFF2E1D12)
+            bust(Color(0xFF7A4A22), Color(0xFF4A2C12))
+            lineF(0.5f, 0.75f, 0.5f, 1.0f, SalawatiColors.Gold.copy(alpha = 0.8f), 0.014f)
+            neck(skinM, skinS)
+            ears(skinM, skinS)
+            ovalF(0.5f, 0.55f, 0.200f, 0.185f, vGradF(Color(0xFF4A2F1B), Color(0xFF1D1108), 0.40f, 0.75f))
+            head(skinL, skinM, skinS, cy = 0.42f, rx = 0.190f, ry = 0.215f)
+            // Wrapped white turban: stacked bands over the head.
+            ovalF(0.5f, 0.30f, 0.250f, 0.150f, vGradF(Color.White, Color(0xFFC9D2E4), 0.15f, 0.45f))
+            arcF(0.5f, 0.33f, 0.245f, 0.145f, 180f, 180f, Color(0xFF9AA8C2).copy(alpha = 0.7f), 0.020f)
+            arcF(0.5f, 0.27f, 0.230f, 0.130f, 185f, 170f, Color(0xFF9AA8C2).copy(alpha = 0.55f), 0.018f)
+            arcF(0.5f, 0.355f, 0.248f, 0.148f, 8f, 164f, SalawatiColors.GoldDeep, 0.022f)
+            ovalF(0.5f, 0.205f, 0.026f, 0.026f, Color(0xFFB03A5B))
+            ovalF(0.492f, 0.197f, 0.009f, 0.009f, Color.White.copy(alpha = 0.85f))
+            faceFeatures(browColor = hair, lipColor = Color(0xFF8A4B34), mouthY = 0.555f)
+            arcF(0.468f, 0.535f, 0.036f, 0.020f, 15f, 150f, hair, 0.026f)
+            arcF(0.532f, 0.535f, 0.036f, 0.020f, 15f, 150f, hair, 0.026f)
+        }
+
         }
     }
 }

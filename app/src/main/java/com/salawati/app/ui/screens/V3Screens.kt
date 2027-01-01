@@ -174,7 +174,8 @@ fun HomeScreen(
     onOpenAdhkar: (String) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
-    onTogglePrayer: (Prayer) -> Unit
+    onTogglePrayer: (Prayer) -> Unit,
+    onOpenPoints: () -> Unit = {}
 ) {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val isMorning = hour in 4..11
@@ -244,6 +245,7 @@ fun HomeScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color.Black.copy(alpha = 0.34f))
                         .border(1.dp, SalawatiColors.Gold.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
+                        .clickable { onOpenPoints() }
                         .padding(horizontal = 18.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -579,9 +581,9 @@ fun PrayerTabScreen(
                         lineHeight = 16.sp
                     )
                     Text(
-                        "${next.prayer.arabicName}  ${PrayerTimes.formatTime(next.atMillis)}",
+                        "${next.prayer.arabicName}  ${PrayerTimes.formatTimeWithSeconds(next.atMillis)}",
                         color = SalawatiColors.TextPrimary,
-                        fontSize = 25.sp,
+                        fontSize = 23.sp,
                         lineHeight = 30.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1
@@ -777,9 +779,9 @@ private fun PrayerRow3D(
                     .padding(horizontal = 9.dp, vertical = 6.dp)
             ) {
                 Text(
-                    PrayerTimes.formatTime(time),
+                    PrayerTimes.formatTimeWithSeconds(time),
                     fontWeight = FontWeight.Black,
-                    fontSize = 15.sp,
+                    fontSize = 13.sp,
                     lineHeight = 19.sp,
                     color = if (isNext) SalawatiColors.Gold else SalawatiColors.TextPrimary,
                     maxLines = 1
@@ -1986,49 +1988,71 @@ private fun AdhkarReader(
 
 /* ------------------------------- Tasbeeh ------------------------------- */
 
-/** Tasbih circle styles (v4.27), chosen from the gear at the top left. */
+/** Tasbih shapes (v4.34): the six from the user's picture, old ones removed. */
 private enum class TasbihStyle(val id: String, val label: String) {
-    GOLDEN("golden", "الذهبية"),
-    BEADS("beads", "خرز السبحة"),
-    CRESCENT("crescent", "هلال ونجوم"),
-    OCTAGON("octagon", "زخرفة مثمنة"),
-    WAVE("wave", "نور متدرج"),
-    CALM("calm", "هادية بسيطة");
+    HILAL("hilal", "هلال المسبحة"),
+    WOOD_FRAME("wood_frame", "مسبحة خشبية"),
+    CLASSIC("classic", "مسبحة كلاسيكية"),
+    COUNTER("counter", "عداد دائري"),
+    LUXURY("luxury", "تصميم فاخر"),
+    GLASS("glass", "مسبحة زجاجية");
 
     companion object {
-        fun fromId(id: String): TasbihStyle =
-            entries.firstOrNull { it.id == id } ?: GOLDEN
+        fun fromId(id: String): TasbihStyle = when (id) {
+            // Old saved choices land on the nearest new shape.
+            "golden" -> LUXURY
+            "beads" -> HILAL
+            "crescent" -> HILAL
+            "octagon" -> LUXURY
+            "wave" -> GLASS
+            "calm" -> COUNTER
+            else -> entries.firstOrNull { it.id == id } ?: HILAL
+        }
     }
 }
 
 private fun tasbihBg(style: TasbihStyle): List<Color> = when (style) {
-    TasbihStyle.GOLDEN -> listOf(Color(0xFF1A3A75), Color(0xFF0A1836))
-    TasbihStyle.BEADS -> listOf(Color(0xFF2A1A4E), Color(0xFF12082E))
-    TasbihStyle.CRESCENT -> listOf(Color(0xFF0E3A4A), Color(0xFF06222E))
-    TasbihStyle.OCTAGON -> listOf(Color(0xFF0E3D2E), Color(0xFF06231A))
-    TasbihStyle.WAVE -> listOf(Color(0xFF1B2A6E), Color(0xFF0A0F38))
-    TasbihStyle.CALM -> listOf(Color(0xFF22304A), Color(0xFF101A2C))
+    TasbihStyle.HILAL -> listOf(Color(0xFF123A7A), Color(0xFF061A3E))
+    TasbihStyle.WOOD_FRAME -> listOf(Color(0xFF2E1C0E), Color(0xFF140B04))
+    TasbihStyle.CLASSIC -> listOf(Color(0xFF33241A), Color(0xFF180F08))
+    TasbihStyle.COUNTER -> listOf(Color(0xFF1A3A75), Color(0xFF0A1836))
+    TasbihStyle.LUXURY -> listOf(Color(0xFF0E3D2E), Color(0xFF04231A))
+    TasbihStyle.GLASS -> listOf(Color(0xFF1B2A6E), Color(0xFF080E33))
 }
 
 private fun tasbihAccent(style: TasbihStyle, done: Boolean): Color = when {
     done -> Color(0xFF3ED598)
-    style == TasbihStyle.BEADS -> Color(0xFFC9A7EB)
-    style == TasbihStyle.CRESCENT -> Color(0xFF7FE3D0)
-    style == TasbihStyle.OCTAGON -> Color(0xFF5EE8B0)
-    style == TasbihStyle.WAVE -> Color(0xFF7FD0FF)
-    style == TasbihStyle.CALM -> Color(0xFFB8C8E0)
-    else -> SalawatiColors.Gold
+    style == TasbihStyle.HILAL -> Color(0xFF7FD0FF)
+    style == TasbihStyle.WOOD_FRAME -> Color(0xFFE8B86B)
+    style == TasbihStyle.CLASSIC -> Color(0xFFD9C7A8)
+    style == TasbihStyle.COUNTER -> SalawatiColors.Gold
+    style == TasbihStyle.LUXURY -> Color(0xFFF0D080)
+    else -> Color(0xFFBFE9FF)
 }
 
-/** Decorations + progress ring for one tasbih style, drawn on a square canvas. */
+/**
+ * One of the six picture shapes drawn on a square canvas (v4.34):
+ * bead rings with tassels, an Islamic frame, a counter ring with
+ * +/-, a golden octagon with a dome, and a glass ball on a stand.
+ * [accentOverride] recolours the shape in challenge mode; green
+ * always wins when done.
+ */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTasbihStyle(
     style: TasbihStyle,
     fraction: Float,
-    done: Boolean
+    done: Boolean,
+    accentOverride: Color? = null
 ) {
-    val accent = tasbihAccent(style, done)
+    val accent = when {
+        done -> Color(0xFF3ED598)
+        accentOverride != null -> accentOverride
+        else -> tasbihAccent(style, false)
+    }
     val r = size.minDimension / 2f
     val c = Offset(size.width / 2f, size.height / 2f)
+    val gold = Color(0xFFD9A93F)
+    val goldLight = Color(0xFFFFEEB0)
+
     fun ring(radius: Float, color: Color, width: Float) {
         drawCircle(color = color, radius = radius, center = c, style = Stroke(width = width))
     }
@@ -2045,117 +2069,246 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTasbihStyle(
                 brush = Brush.sweepGradient(
                     listOf(accent.copy(alpha = 0.55f), accent, accent.copy(alpha = 0.55f))
                 ),
-                startAngle = -90f, sweepAngle = 360f * fraction, useCenter = false,
+                startAngle = -90f, sweepAngle = 360f * fraction.coerceIn(0f, 1f),
+                useCenter = false,
                 topLeft = Offset(c.x - radius, c.y - radius),
                 size = Size(radius * 2, radius * 2),
                 style = Stroke(width = width, cap = StrokeCap.Round)
             )
         }
     }
-    when (style) {
-        TasbihStyle.GOLDEN -> progressArc(r * 0.92f, r * 0.045f)
-        TasbihStyle.CALM -> {
-            ring(r * 0.97f, accent.copy(alpha = 0.35f), r * 0.012f)
-            progressArc(r * 0.88f, r * 0.028f)
-        }
-        TasbihStyle.BEADS -> {
-            // A ring of prayer beads; beads light up with the day's progress.
-            val beads = 36
-            val lit = (fraction * beads).toInt().coerceIn(0, beads)
-            for (i in 0 until beads) {
-                val a = -PI / 2 + 2 * PI * i / beads
-                val p = Offset(
-                    c.x + (r * 0.90f * cos(a)).toFloat(),
-                    c.y + (r * 0.90f * sin(a)).toFloat()
-                )
-                drawCircle(
-                    color = if (i < lit) accent else Color.White.copy(alpha = 0.16f),
-                    radius = r * 0.052f, center = p
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = if (i < lit) 0.55f else 0.10f),
-                    radius = r * 0.018f,
-                    center = Offset(p.x - r * 0.016f, p.y - r * 0.016f)
-                )
-            }
-            ring(r * 0.78f, accent.copy(alpha = 0.4f), r * 0.014f)
-        }
-        TasbihStyle.CRESCENT -> {
-            progressArc(r * 0.92f, r * 0.04f)
-            // Crescent near the top, cut out by an offset disc of bg tone.
-            val moonC = Offset(c.x, c.y - r * 0.62f)
-            drawCircle(color = accent, radius = r * 0.16f, center = moonC)
-            drawCircle(
-                color = tasbihBg(style)[0], radius = r * 0.14f,
-                center = Offset(moonC.x + r * 0.08f, moonC.y - r * 0.04f)
+    // A ring of round 3D beads; lit beads follow the progress.
+    fun beadRing(
+        radiusF: Float, beadF: Float, count: Int,
+        litColor: Color, dimColor: Color, wood: Boolean = false
+    ) {
+        val lit = (fraction.coerceIn(0f, 1f) * count).toInt().coerceIn(0, count)
+        for (i in 0 until count) {
+            val a = -PI / 2 + 2 * PI * i / count
+            val p = Offset(
+                c.x + (r * radiusF * cos(a)).toFloat(),
+                c.y + (r * radiusF * sin(a)).toFloat()
             )
-            // Stars scattered on the ring.
-            val starAngles = listOf(20.0, 70.0, 130.0, 200.0, 250.0, 320.0)
-            starAngles.forEach { deg ->
-                val a = deg * PI / 180.0
-                val p = Offset(
-                    c.x + (r * 0.76f * cos(a)).toFloat(),
-                    c.y + (r * 0.76f * sin(a)).toFloat()
-                )
-                drawCircle(color = Color(0xFFFFE9A8), radius = r * 0.022f, center = p)
-                drawLine(
-                    Color(0xFFFFE9A8).copy(alpha = 0.7f),
-                    Offset(p.x - r * 0.05f, p.y), Offset(p.x + r * 0.05f, p.y),
-                    strokeWidth = r * 0.012f, cap = StrokeCap.Round
-                )
-                drawLine(
-                    Color(0xFFFFE9A8).copy(alpha = 0.7f),
-                    Offset(p.x, p.y - r * 0.05f), Offset(p.x, p.y + r * 0.05f),
-                    strokeWidth = r * 0.012f, cap = StrokeCap.Round
+            val base = if (done || i < lit) litColor else dimColor
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.85f), base,
+                        base.copy(alpha = 0.55f)
+                    ),
+                    center = Offset(p.x - r * beadF * 0.35f, p.y - r * beadF * 0.35f),
+                    radius = r * beadF * 1.6f
+                ),
+                radius = r * beadF, center = p
+            )
+            if (wood) {
+                drawArc(
+                    color = Color(0xFF5C3B1E).copy(alpha = 0.55f),
+                    startAngle = 20f, sweepAngle = 140f, useCenter = false,
+                    topLeft = Offset(p.x - r * beadF * 0.7f, p.y - r * beadF * 0.7f),
+                    size = Size(r * beadF * 1.4f, r * beadF * 1.4f),
+                    style = Stroke(width = r * 0.008f)
                 )
             }
         }
-        TasbihStyle.OCTAGON -> {
-            fun octagon(radius: Float, color: Color, width: Float) {
-                val path = Path()
-                for (i in 0 until 8) {
-                    val a = PI / 8 + 2 * PI * i / 8
-                    val x = c.x + (radius * cos(a)).toFloat()
-                    val y = c.y + (radius * sin(a)).toFloat()
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                path.close()
-                drawPath(path, color = color, style = Stroke(width = width))
-            }
-            octagon(r * 0.98f, accent.copy(alpha = 0.85f), r * 0.03f)
-            octagon(r * 0.88f, accent.copy(alpha = 0.4f), r * 0.016f)
+    }
+    // Hanging tassel under the ring, like the picture's misbahas.
+    fun tassel(color: Color, capColor: Color) {
+        val topY = c.y + r * 0.90f
+        drawCircle(color = capColor, radius = r * 0.045f, center = Offset(c.x, topY))
+        for (i in -3..3) {
+            val x = c.x + i * r * 0.022f
+            drawLine(
+                color = color.copy(alpha = 0.9f),
+                start = Offset(x, topY + r * 0.03f),
+                end = Offset(c.x + i * r * 0.040f, topY + r * 0.16f),
+                strokeWidth = r * 0.014f, cap = StrokeCap.Round
+            )
+        }
+        drawCircle(
+            color = capColor, radius = r * 0.028f,
+            center = Offset(c.x, topY + r * 0.175f)
+        )
+    }
+    fun octagon(radius: Float, color: Color, width: Float) {
+        val path = Path()
+        for (i in 0 until 8) {
+            val a = PI / 8 + 2 * PI * i / 8
+            val x = c.x + (radius * cos(a)).toFloat()
+            val y = c.y + (radius * sin(a)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path, color = color, style = Stroke(width = width))
+    }
+
+    when (style) {
+        TasbihStyle.HILAL -> {
+            // Blue beads, golden crescent on top, golden tassel.
+            beadRing(0.86f, 0.058f, 33, accent, Color(0xFF2E6BD8))
+            ring(r * 0.72f, gold.copy(alpha = 0.55f), r * 0.014f)
+            val moonC = Offset(c.x, c.y - r * 0.86f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(goldLight, gold, Color(0xFF8A6414)),
+                    center = Offset(moonC.x - r * 0.05f, moonC.y - r * 0.05f),
+                    radius = r * 0.24f
+                ),
+                radius = r * 0.145f, center = moonC
+            )
+            drawCircle(
+                color = tasbihBg(style)[0], radius = r * 0.125f,
+                center = Offset(moonC.x + r * 0.075f, moonC.y - r * 0.035f)
+            )
+            drawCircle(
+                color = goldLight, radius = r * 0.030f,
+                center = Offset(moonC.x + r * 0.13f, moonC.y - r * 0.10f)
+            )
+            tassel(gold, goldLight)
+        }
+        TasbihStyle.WOOD_FRAME -> {
+            // Golden Islamic frame around wooden beads.
+            octagon(r * 0.99f, gold, r * 0.035f)
+            octagon(r * 0.925f, gold.copy(alpha = 0.55f), r * 0.016f)
             for (i in 0 until 8) {
                 val a = PI / 8 + 2 * PI * i / 8
                 drawCircle(
-                    color = accent, radius = r * 0.028f,
+                    color = goldLight, radius = r * 0.026f,
                     center = Offset(
-                        c.x + (r * 0.93f * cos(a)).toFloat(),
-                        c.y + (r * 0.93f * sin(a)).toFloat()
+                        c.x + (r * 0.99f * cos(a)).toFloat(),
+                        c.y + (r * 0.99f * sin(a)).toFloat()
                     )
                 )
             }
-            progressArc(r * 0.80f, r * 0.04f)
+            beadRing(0.80f, 0.060f, 30, accent, Color(0xFF8A5A30), wood = true)
+            ring(r * 0.66f, gold.copy(alpha = 0.45f), r * 0.013f)
+            tassel(Color(0xFFC98A4B), gold)
         }
-        TasbihStyle.WAVE -> {
-            // Concentric glowing waves in a cyan-to-violet sweep.
-            val waveColors = listOf(
-                Color(0xFF7FD0FF), Color(0xFF6E8CFF),
-                Color(0xFFB07FFF), Color(0xFFFF8FD0)
-            )
-            waveColors.forEachIndexed { i, col ->
-                drawArc(
-                    color = col.copy(alpha = 0.30f + 0.14f * i),
-                    startAngle = -90f + i * 35f, sweepAngle = 300f,
-                    useCenter = false,
-                    topLeft = Offset(c.x - r * (0.98f - i * 0.07f), c.y - r * (0.98f - i * 0.07f)),
-                    size = Size(r * 2 * (0.98f - i * 0.07f), r * 2 * (0.98f - i * 0.07f)),
-                    style = Stroke(width = r * 0.035f, cap = StrokeCap.Round)
+        TasbihStyle.CLASSIC -> {
+            // Wooden beads with a silver tassel, no frame.
+            ring(r * 0.97f, Color(0xFFC9D2E4).copy(alpha = 0.35f), r * 0.012f)
+            beadRing(0.86f, 0.062f, 33, accent, Color(0xFF9A6B3F), wood = true)
+            ring(r * 0.71f, Color(0xFFC9D2E4).copy(alpha = 0.45f), r * 0.013f)
+            tassel(Color(0xFFD8DEEA), Color(0xFFF4F6FB))
+        }
+        TasbihStyle.COUNTER -> {
+            // Golden counter ring with + and - like the picture.
+            ring(r * 0.98f, gold.copy(alpha = 0.5f), r * 0.02f)
+            progressArc(r * 0.88f, r * 0.055f)
+            ring(r * 0.74f, accent.copy(alpha = 0.4f), r * 0.014f)
+            val plus = Offset(c.x + r * 0.88f, c.y)
+            val minus = Offset(c.x - r * 0.88f, c.y)
+            for (p in listOf(plus, minus)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(goldLight, gold, Color(0xFF8A6414)),
+                        center = Offset(p.x - r * 0.03f, p.y - r * 0.03f),
+                        radius = r * 0.16f
+                    ),
+                    radius = r * 0.105f, center = p
                 )
             }
-            progressArc(r * 0.76f, r * 0.045f)
+            drawLine(
+                Color(0xFF2A1E03),
+                Offset(plus.x - r * 0.05f, plus.y), Offset(plus.x + r * 0.05f, plus.y),
+                strokeWidth = r * 0.028f, cap = StrokeCap.Round
+            )
+            drawLine(
+                Color(0xFF2A1E03),
+                Offset(plus.x, plus.y - r * 0.05f), Offset(plus.x, plus.y + r * 0.05f),
+                strokeWidth = r * 0.028f, cap = StrokeCap.Round
+            )
+            drawLine(
+                Color(0xFF2A1E03),
+                Offset(minus.x - r * 0.05f, minus.y), Offset(minus.x + r * 0.05f, minus.y),
+                strokeWidth = r * 0.028f, cap = StrokeCap.Round
+            )
+        }
+        TasbihStyle.LUXURY -> {
+            // Golden octagon, dome on top, bead ring inside.
+            octagon(r * 0.99f, gold, r * 0.04f)
+            octagon(r * 0.90f, gold.copy(alpha = 0.5f), r * 0.016f)
+            for (i in 0 until 8) {
+                val a = PI / 8 + 2 * PI * i / 8
+                drawCircle(
+                    color = accent, radius = r * 0.030f,
+                    center = Offset(
+                        c.x + (r * 0.945f * cos(a)).toFloat(),
+                        c.y + (r * 0.945f * sin(a)).toFloat()
+                    )
+                )
+            }
+            // Dome with finial at the top of the frame.
+            val domeC = Offset(c.x, c.y - r * 0.90f)
+            drawArc(
+                brush = Brush.verticalGradient(
+                    listOf(goldLight, gold, Color(0xFF8A6414)),
+                    startY = domeC.y - r * 0.16f, endY = domeC.y + r * 0.08f
+                ),
+                startAngle = 180f, sweepAngle = 180f, useCenter = true,
+                topLeft = Offset(domeC.x - r * 0.17f, domeC.y - r * 0.13f),
+                size = Size(r * 0.34f, r * 0.26f)
+            )
+            drawLine(
+                gold, Offset(c.x, domeC.y - r * 0.13f),
+                Offset(c.x, domeC.y - r * 0.20f),
+                strokeWidth = r * 0.018f, cap = StrokeCap.Round
+            )
+            drawCircle(color = goldLight, radius = r * 0.032f,
+                center = Offset(c.x, domeC.y - r * 0.225f))
+            beadRing(0.76f, 0.050f, 30, accent, Color(0xFF2E8A6B))
+            ring(r * 0.63f, gold.copy(alpha = 0.45f), r * 0.013f)
+        }
+        TasbihStyle.GLASS -> {
+            // Glass ball with golden beads inside, on a golden stand.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.30f),
+                        Color(0xFF7FD0FF).copy(alpha = 0.14f),
+                        Color(0xFF2E6BD8).copy(alpha = 0.28f)
+                    ),
+                    center = Offset(c.x - r * 0.35f, c.y - r * 0.40f),
+                    radius = r * 1.25f
+                ),
+                radius = r * 0.92f, center = c
+            )
+            beadRing(0.80f, 0.048f, 30, accent, gold.copy(alpha = 0.75f))
+            ring(r * 0.92f, Color.White.copy(alpha = 0.55f), r * 0.018f)
+            ring(r * 0.66f, accent.copy(alpha = 0.4f), r * 0.013f)
+            // Glass shine.
+            drawArc(
+                color = Color.White.copy(alpha = 0.75f),
+                startAngle = 195f, sweepAngle = 75f, useCenter = false,
+                topLeft = Offset(c.x - r * 0.78f, c.y - r * 0.78f),
+                size = Size(r * 1.56f, r * 1.56f),
+                style = Stroke(width = r * 0.045f, cap = StrokeCap.Round)
+            )
+            // Golden stand under the ball.
+            val standY = c.y + r * 0.88f
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    listOf(goldLight, gold, Color(0xFF8A6414)),
+                    startY = standY, endY = standY + r * 0.16f
+                ),
+                topLeft = Offset(c.x - r * 0.34f, standY),
+                size = Size(r * 0.68f, r * 0.10f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                    r * 0.05f, r * 0.05f
+                )
+            )
+            drawRoundRect(
+                color = Color(0xFF8A6414),
+                topLeft = Offset(c.x - r * 0.44f, standY + r * 0.10f),
+                size = Size(r * 0.88f, r * 0.07f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                    r * 0.035f, r * 0.035f
+                )
+            )
         }
     }
 }
+
 
 // Challenge colours (v4.28 first challenge violet; v4.29 one palette
 // per challenge in the series): the challenge tile and, while it is
@@ -2268,28 +2421,12 @@ private fun TasbihCircle(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(216.dp)) {
-            if (challengeMode) {
-                // Challenge ring in the tile's colour (green when done).
-                val r = size.minDimension / 2f
-                drawArc(
-                    color = Color.White.copy(alpha = 0.18f),
-                    startAngle = -90f, sweepAngle = 360f, useCenter = false,
-                    topLeft = Offset(center.x - r * 0.92f, center.y - r * 0.92f),
-                    size = Size(r * 1.84f, r * 1.84f),
-                    style = Stroke(width = r * 0.05f, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = accent,
-                    startAngle = -90f,
-                    sweepAngle = 360f * fraction.coerceIn(0f, 1f),
-                    useCenter = false,
-                    topLeft = Offset(center.x - r * 0.92f, center.y - r * 0.92f),
-                    size = Size(r * 1.84f, r * 1.84f),
-                    style = Stroke(width = r * 0.05f, cap = StrokeCap.Round)
-                )
-            } else {
-                drawTasbihStyle(style, fraction, done)
-            }
+            // The chosen shape stays visible in challenge mode too,
+            // recoloured with the challenge colour (green when done).
+            drawTasbihStyle(
+                style, fraction, done,
+                accentOverride = if (challengeMode) challengeAccent else null
+            )
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

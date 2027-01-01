@@ -106,6 +106,10 @@ fun AdhanLibraryScreen(
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
+            val pv = kotlin.math.sqrt(
+                settings.adhanVolumePercent.coerceIn(0, 100) / 100f
+            )
+            player.setVolume(pv, pv)
             // Downloaded sounds preview from the phone; the rest stream
             // from the source so he hears before downloading.
             if (AdhanLibrary.isDownloaded(context, entry)) {

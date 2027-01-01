@@ -13,6 +13,8 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.app.NotificationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -408,6 +410,124 @@ fun PrayerSettingsScreen(
             }
         }
 
+        /* ---------- seconds trim + full-screen adhan box (v4.34) ---------- */
+        SectionTitle3D("ضبط وقت الصلاة بالثانية")
+        Card3D(corner = 20.dp, contentPadding = 11.dp) {
+            val offset = settings.prayerTimeOffsetSeconds
+            Text(
+                "المواقيت بتتحسب بالثانية دلوقتي، ولو أذان مسجدك بيفرق ثواني " +
+                    "عن البرنامج ظبطها من هنا لحد ما يطابق مسجدك بالظبط. " +
+                    "المطابقة التامة بتعتمد على موقع المسجد وطريقة حسابه، " +
+                    "فجرّب وعدّل ثانية ثانية.",
+                color = SalawatiColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "تقديم / تأخير كل المواقيت",
+                    color = SalawatiColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    when {
+                        offset == 0 -> "بدون ضبط"
+                        offset > 0 -> "تأخير $offset ثانية"
+                        else -> "تقديم ${-offset} ثانية"
+                    },
+                    color = SalawatiColors.Gold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf(-10, -1, 1, 10).forEach { step ->
+                    Chip3D(
+                        text = if (step > 0) "+$step" else "$step",
+                        selected = false
+                    ) {
+                        onUpdateSettings {
+                            it.copy(
+                                prayerTimeOffsetSeconds =
+                                    (it.prayerTimeOffsetSeconds + step)
+                                        .coerceIn(-300, 300)
+                            )
+                        }
+                    }
+                }
+                if (offset != 0) {
+                    Chip3D(text = "تصفير", selected = false) {
+                        onUpdateSettings { it.copy(prayerTimeOffsetSeconds = 0) }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "الصلاة الجاية: " +
+                    PrayerTimes.formatTimeWithSeconds(
+                        PrayerTimes.next(
+                            todayTimes, tomorrowTimes,
+                            PrayerTimes.forDate(
+                                DateUtils.addDaysToKey(state.todayKey, -1), settings
+                            ),
+                            now
+                        ).atMillis
+                    ) +
+                    " — والمواقيت في خانة الصلاة باينة بالثواني.",
+                color = SalawatiColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (Build.VERSION.SDK_INT >= 34) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                    as? NotificationManager
+                val canFullScreen = nm?.canUseFullScreenIntent() == true
+                Spacer(modifier = Modifier.height(10.dp))
+                GoldDivider()
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "مربع الأذان في نص الشاشة",
+                    color = SalawatiColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    if (canFullScreen) {
+                        "مفعّل: لما الشاشة مقفولة ووقت الصلاة يدخل، هيظهر " +
+                            "مربع متوسط في نص الشاشة فيه اسم الصلاة وزر إيقاف الأذان."
+                    } else {
+                        "عشان مربع الأذان يظهر في نص الشاشة وهي مقفولة، " +
+                            "فعّل إذن «الإشعارات بملء الشاشة» لزاد من إعدادات الجهاز."
+                    },
+                    color = SalawatiColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (!canFullScreen) {
+                    Spacer(modifier = Modifier.height(7.dp))
+                    GoldButton3D(text = "تفعيل مربع الأذان بملء الشاشة") {
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                    Uri.parse("package:" + context.packageName)
+                                )
+                            )
+                        } catch (_: Throwable) {
+                            onShowToast("افتح إعدادات الجهاز وفعّل إشعارات ملء الشاشة لزاد")
+                        }
+                    }
+                }
+            }
+        }
+
         /* ---------- muezzin sound ---------- */
         SectionTitle3D("اختر المؤذن")
         Card3D(corner = 20.dp, contentPadding = 11.dp) {
@@ -485,7 +605,7 @@ fun PrayerSettingsScreen(
         }
 
         /* ---------- adhan volume ---------- */
-        SectionTitle3D("حجم صوت الأذان")
+        SectionTitle3D("حجم صوت الأذان والتذكيرات")
         Card3D(corner = 20.dp, contentPadding = 11.dp) {
             var volumeDraft by remember(settings.adhanVolumePercent) {
                 mutableFloatStateOf(settings.adhanVolumePercent.toFloat())
@@ -496,7 +616,7 @@ fun PrayerSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "قوة صوت الأذان",
+                    "قوة صوت كل التذكيرات",
                     color = SalawatiColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -550,7 +670,8 @@ fun PrayerSettingsScreen(
                 )
             }
             Text(
-                "بيتحكم في صوت الأذان كله: الافتراضي وصوت المؤذن اللي اخترته وصوت الفجر. " +
+                "الشريط ده بيتحكم في كل أصوات التذكير في البرنامج: الأذان وصوت الفجر " +
+                    "والصلاة على النبي ﷺ واقتراب الصلاة والإقامة وأي معاينة صوت. " +
                     "جرّبه بزر المعاينة فوق وانت بتسحب الشريط.",
                 color = SalawatiColors.TextSecondary,
                 fontSize = 12.sp,
@@ -1613,6 +1734,10 @@ fun SalawatSettingsScreen(
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
+            val pv = kotlin.math.sqrt(
+                settings.adhanVolumePercent.coerceIn(0, 100) / 100f
+            )
+            player.setVolume(pv, pv)
             player.setDataSource(context, Uri.parse(previewUri))
             player.setOnPreparedListener {
                 try {

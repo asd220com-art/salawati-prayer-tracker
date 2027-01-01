@@ -104,12 +104,16 @@ object PrayerTimes {
 
         val adjust = tzHours - lon / 15.0
         fun toMillis(hours: Double): Long {
+            // Second precision (v4.34): times used to be rounded to
+            // the whole minute, so the adhan could fire up to 30s
+            // away from the computed moment and never matched a
+            // mosque clock to the second.
             val h = fixHour(hours + adjust)
             val c = DateUtils.parseKey(dateKey)
-            val totalMinutes = floor(h * 60.0 + 0.5).toInt()
-            c.set(Calendar.HOUR_OF_DAY, (totalMinutes / 60) % 24)
-            c.set(Calendar.MINUTE, totalMinutes % 60)
-            c.set(Calendar.SECOND, 0)
+            val totalSeconds = floor(h * 3600.0 + 0.5).toInt()
+            c.set(Calendar.HOUR_OF_DAY, (totalSeconds / 3600) % 24)
+            c.set(Calendar.MINUTE, (totalSeconds / 60) % 60)
+            c.set(Calendar.SECOND, totalSeconds % 60)
             c.set(Calendar.MILLISECOND, 0)
             return c.timeInMillis
         }
@@ -133,17 +137,30 @@ object PrayerTimes {
      */
     fun forDate(dateKey: String, settings: AppSettings): DayTimes {
         val computed = forDate(dateKey, settings.locationLat, settings.locationLon)
-        if (!settings.manualTimesEnabled || settings.manualTimes.isEmpty()) return computed
-        fun manual(prayer: Prayer, fallback: Long): Long {
-            val hm = parseHhMm(settings.manualTimes[prayer.id]) ?: return fallback
-            return millisAt(dateKey, hm.first, hm.second)
+        val base = if (!settings.manualTimesEnabled || settings.manualTimes.isEmpty()) {
+            computed
+        } else {
+            fun manual(prayer: Prayer, fallback: Long): Long {
+                val hm = parseHhMm(settings.manualTimes[prayer.id]) ?: return fallback
+                return millisAt(dateKey, hm.first, hm.second)
+            }
+            computed.copy(
+                fajr = manual(Prayer.FAJR, computed.fajr),
+                dhuhr = manual(Prayer.DHUHR, computed.dhuhr),
+                asr = manual(Prayer.ASR, computed.asr),
+                maghrib = manual(Prayer.MAGHRIB, computed.maghrib),
+                isha = manual(Prayer.ISHA, computed.isha)
+            )
         }
-        return computed.copy(
-            fajr = manual(Prayer.FAJR, computed.fajr),
-            dhuhr = manual(Prayer.DHUHR, computed.dhuhr),
-            asr = manual(Prayer.ASR, computed.asr),
-            maghrib = manual(Prayer.MAGHRIB, computed.maghrib),
-            isha = manual(Prayer.ISHA, computed.isha)
+        // User's seconds trim (v4.34) so the adhan matches his mosque.
+        val offsetMs = settings.prayerTimeOffsetSeconds.coerceIn(-300, 300) * 1000L
+        if (offsetMs == 0L) return base
+        return base.copy(
+            fajr = base.fajr + offsetMs,
+            dhuhr = base.dhuhr + offsetMs,
+            asr = base.asr + offsetMs,
+            maghrib = base.maghrib + offsetMs,
+            isha = base.isha + offsetMs
         )
     }
 
@@ -197,6 +214,18 @@ object PrayerTimes {
         h %= 12
         if (h == 0) h = 12
         return String.format(Locale.US, "%02d:%02d %s", h, m, suffix)
+    }
+
+    /** Like [formatTime] but with seconds, e.g. "05:13:24 ص". */
+    fun formatTimeWithSeconds(millis: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        var h = c.get(Calendar.HOUR_OF_DAY)
+        val m = c.get(Calendar.MINUTE)
+        val s = c.get(Calendar.SECOND)
+        val suffix = if (h < 12) "ص" else "م"
+        h %= 12
+        if (h == 0) h = 12
+        return String.format(Locale.US, "%02d:%02d:%02d %s", h, m, s, suffix)
     }
 
     fun formatCountdown(diffMillis: Long): String {

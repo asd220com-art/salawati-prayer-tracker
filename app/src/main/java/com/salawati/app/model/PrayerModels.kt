@@ -321,7 +321,7 @@ data class AppSettings(
     val tasbihTargets: Map<String, Int> = emptyMap(),
     val customTasbihDhikr: List<CustomDhikr> = emptyList(),
     // v4.27 (additive): chosen tasbih circle style id + tap vibration.
-    val tasbihStyle: String = "golden",
+    val tasbihStyle: String = "hilal",
     val tasbihVibrationEnabled: Boolean = true,
     // v4.28 (additive): first tasbih challenge cycle. Start millis of the
     // current 3-day cycle (0 = not started yet), per-formula counts inside
@@ -349,7 +349,11 @@ data class AppSettings(
     // (e.g. 23:00 -> 06:00). Times are "HH:mm" 24h.
     val salawatPauseEnabled: Boolean = false,
     val salawatPauseStart: String = "23:00",
-    val salawatPauseEnd: String = "06:00"
+    val salawatPauseEnd: String = "06:00",
+    // v4.34 (additive): manual seconds trim applied to every prayer
+    // time (computed or manual) so the adhan can match the user's
+    // own mosque to the second. Range -300..300, default 0.
+    val prayerTimeOffsetSeconds: Int = 0
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 

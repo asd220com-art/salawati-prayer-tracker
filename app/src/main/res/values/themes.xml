@@ -5,4 +5,10 @@
         <item name="android:statusBarColor">#0A1B3D</item>
         <item name="android:navigationBarColor">#071331</item>
     </style>
+    <style name="Theme.Salawati.AdhanAlert" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>
