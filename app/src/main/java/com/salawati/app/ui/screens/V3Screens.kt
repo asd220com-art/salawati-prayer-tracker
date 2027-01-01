@@ -44,7 +44,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1969,40 +1969,94 @@ private fun AdhkarReader(
 
 /* ------------------------------- Tasbeeh ------------------------------- */
 
+/** One tile on the tasbih grid: a built-in formula or a user-added dhikr. */
+private data class TasbihItem(val id: String, val label: String, val custom: Boolean)
+
+/** Accept Western and Arabic-Indic digits in the goal fields. */
+private fun parseGoalText(text: String): Int? {
+    val ascii = text.map { c ->
+        when (c) {
+            in '٠'..'٩' -> '0' + (c - '٠')
+            in '۰'..'۹' -> '0' + (c - '۰')
+            else -> c
+        }
+    }.joinToString("").filter { it.isDigit() }
+    return ascii.toIntOrNull()?.takeIf { it > 0 }
+}
+
+@Composable
+private fun TasbihGoalField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.take(7)) },
+        modifier = Modifier.fillMaxWidth(),
+        label = {
+            Text(label, color = SalawatiColors.TextSecondary, fontWeight = FontWeight.Bold)
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done
+        ),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = SalawatiColors.TextPrimary,
+            unfocusedTextColor = SalawatiColors.TextPrimary,
+            focusedBorderColor = SalawatiColors.Gold,
+            unfocusedBorderColor = SalawatiColors.Gold.copy(alpha = 0.45f),
+            focusedContainerColor = Color.White.copy(alpha = 0.05f),
+            unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+            cursorColor = SalawatiColors.Gold
+        )
+    )
+}
+
 @Composable
 fun TasbeehScreen(
     state: UiState,
-    onIncrementDhikr: (String) -> Unit
+    onIncrementDhikr: (String) -> Unit,
+    onSetTarget: (String, Int) -> Unit,
+    onAddCustom: (String, Int) -> String,
+    onDeleteCustom: (String) -> Unit,
+    onResetToday: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var formula by remember { mutableStateOf(DhikrFormula.SUBHAN) }
-    var session by remember { mutableIntStateOf(0) }
-    var target by remember { mutableIntStateOf(33) }
-    val todayTotal = state.dhikrCounts[state.todayKey]?.values?.sum() ?: 0
-    val todayFormula = state.dhikrCounts[state.todayKey]?.get(formula.id) ?: 0
+    val settings = state.settings
+    val items = remember(settings.customTasbihDhikr) {
+        DhikrFormula.entries.map { TasbihItem(it.id, it.label, custom = false) } +
+            settings.customTasbihDhikr
+                .filter { !it.archived }
+                .map { TasbihItem(it.id, it.name, custom = true) }
+    }
+    var selectedId by remember { mutableStateOf(DhikrFormula.SUBHAN.id) }
+    val selected = items.firstOrNull { it.id == selectedId } ?: items.first()
+    val todayCounts = state.dhikrCounts[state.todayKey] ?: emptyMap()
+    val todayTotal = todayCounts.values.sum()
+    val selectedCount = todayCounts[selected.id] ?: 0
+    val selectedGoal = settings.tasbihTargetFor(selected.id)
+    val selectedDone = selectedCount >= selectedGoal
+
+    var dialogItem by remember { mutableStateOf<TasbihItem?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSessionScrollState("tasbeeh"))
             .padding(horizontal = 15.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        ScreenHeader3D("المسبحة", "مجموع اليوم: $todayTotal ذكرًا")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DhikrFormula.entries.chunked(3).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowItems.forEach { f ->
-                        Chip3D(text = f.label, selected = formula == f) {
-                            formula = f
-                            session = 0
-                        }
-                    }
-                }
-            }
+        // «المسبحة» at the top right (start side in RTL).
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            ScreenHeader3D("المسبحة", "مجموع اليوم: $todayTotal ذكرًا")
         }
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
+        // Counting circle in the middle of the page.
         Box(
             modifier = Modifier
                 .size(228.dp)
@@ -2017,13 +2071,16 @@ fun TasbeehScreen(
                         listOf(Color(0xFF1A3A75), Color(0xFF0A1836))
                     )
                 )
-                .border(2.5.dp, SalawatiColors.Gold.copy(alpha = 0.8f), CircleShape)
+                .border(
+                    2.5.dp,
+                    if (selectedDone) Color(0xFF3ED598)
+                    else SalawatiColors.Gold.copy(alpha = 0.8f),
+                    CircleShape
+                )
                 .clickable {
-                    session++
-                    onIncrementDhikr(formula.id)
-                    if (session >= target) {
-                        vibrate(context, 160)
-                        session = 0
+                    onIncrementDhikr(selected.id)
+                    if (selectedCount + 1 == selectedGoal) {
+                        vibrate(context, 220)
                     } else {
                         vibrate(context, 18)
                     }
@@ -2038,60 +2095,442 @@ fun TasbeehScreen(
                 )
                 drawArc(
                     brush = Brush.sweepGradient(
-                        listOf(SalawatiColors.GoldDeep, SalawatiColors.GoldLight, SalawatiColors.GoldDeep)
+                        if (selectedDone) {
+                            listOf(Color(0xFF1E9E6A), Color(0xFF3ED598), Color(0xFF1E9E6A))
+                        } else {
+                            listOf(
+                                SalawatiColors.GoldDeep,
+                                SalawatiColors.GoldLight,
+                                SalawatiColors.GoldDeep
+                            )
+                        }
                     ),
                     startAngle = -90f,
-                    sweepAngle = 360f * (session.toFloat() / target).coerceIn(0f, 1f),
+                    sweepAngle = 360f *
+                        (selectedCount.toFloat() / selectedGoal).coerceIn(0f, 1f),
                     useCenter = false,
                     style = Stroke(width = 10f, cap = StrokeCap.Round)
                 )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                DrawnIcon(DrawnKind.BEADS, modifier = Modifier.size(52.dp))
-                Text(
-                    "$session",
-                    fontSize = 58.sp,
-                    fontWeight = FontWeight.Black,
-                    color = SalawatiColors.Gold
-                )
-                Text(
-                    "الهدف $target — اضغط للعدّ",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SalawatiColors.TextSecondary
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Chip3D(text = "هدف ٣٣", selected = target == 33) { target = 33 }
-            Chip3D(text = "هدف ١٠٠", selected = target == 100) { target = 100 }
-            Chip3D(text = "تصفير", selected = false) { session = 0 }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Card3D(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 26.dp)
             ) {
                 Text(
-                    "«${formula.label}» اليوم",
+                    selected.label,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = SalawatiColors.TextPrimary
+                    color = SalawatiColors.TextPrimary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "$todayFormula مرة",
+                    "$selectedCount",
+                    fontSize = 56.sp,
+                    lineHeight = 60.sp,
                     fontWeight = FontWeight.Black,
-                    color = SalawatiColors.Gold
+                    color = if (selectedDone) Color(0xFF3ED598) else SalawatiColors.Gold
+                )
+                Text(
+                    if (selectedDone) "✓ تم ورد اليوم — اضغط للزيادة"
+                    else "هدف اليوم $selectedGoal — اضغط للعدّ",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SalawatiColors.TextSecondary,
+                    textAlign = TextAlign.Center
                 )
             }
-            Text(
-                "كل عدّة بتتسجل تلقائياً في إحصائياتك، واهتزاز أطول عند الوصول للهدف.",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = SalawatiColors.TextSecondary
-            )
         }
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Adhkar grid under the circle, tiles side by side.
+        val tiles: List<TasbihItem?> = items + listOf(null) // null = «+ إضافة ذكر»
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            tiles.chunked(2).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        if (item == null) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 98.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Color.White.copy(alpha = 0.04f))
+                                    .border(
+                                        1.5.dp,
+                                        SalawatiColors.Gold.copy(alpha = 0.55f),
+                                        RoundedCornerShape(20.dp)
+                                    )
+                                    .clickable { showAddDialog = true }
+                                    .padding(12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        "+",
+                                        fontSize = 30.sp,
+                                        lineHeight = 32.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = SalawatiColors.Gold
+                                    )
+                                    Text(
+                                        "إضافة ذكر",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = SalawatiColors.Gold
+                                    )
+                                }
+                            }
+                        } else {
+                            val count = todayCounts[item.id] ?: 0
+                            val goal = settings.tasbihTargetFor(item.id)
+                            val done = count >= goal
+                            val isSelected = item.id == selected.id
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 98.dp)
+                                    .shadow(
+                                        if (isSelected) 10.dp else 5.dp,
+                                        RoundedCornerShape(20.dp),
+                                        ambientColor = SalawatiColors.GoldDeep
+                                            .copy(alpha = if (isSelected) 0.6f else 0.3f),
+                                        spotColor = SalawatiColors.GoldDeep
+                                            .copy(alpha = if (isSelected) 0.65f else 0.35f)
+                                    )
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            if (done) {
+                                                listOf(Color(0xFF14532D), Color(0xFF0B2E1F))
+                                            } else if (isSelected) {
+                                                listOf(Color(0xFF27498C), Color(0xFF12295C))
+                                            } else {
+                                                listOf(Color(0xFF1B3568), Color(0xFF0D1E42))
+                                            }
+                                        )
+                                    )
+                                    .border(
+                                        if (isSelected || done) 2.dp else 1.dp,
+                                        when {
+                                            done -> Color(0xFF3ED598)
+                                            isSelected -> SalawatiColors.Gold
+                                            else -> Color(0xFF3D5A94)
+                                        },
+                                        RoundedCornerShape(20.dp)
+                                    )
+                                    .clickable { dialogItem = item }
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    item.label,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SalawatiColors.TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "$count / $goal",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (done) Color(0xFF3ED598)
+                                        else SalawatiColors.Gold
+                                    )
+                                    if (done) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(Color(0xFF3ED598))
+                                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                "✓ تم",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = Color(0xFF06301C)
+                                            )
+                                        }
+                                    } else if (isSelected) {
+                                        Text(
+                                            "بيتعدّ دلوقتي",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SalawatiColors.GoldLight
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(
+                                                (count.toFloat() / goal).coerceIn(0f, 1f)
+                                            )
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (done) Color(0xFF3ED598)
+                                                else SalawatiColors.Gold
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            "دوس على أي مربع عشان تظبط هدف اليوم أو تبدأ تعدّه، " +
+                "وكل عدّة بتتسجل تلقائياً في إحصائياتك.",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = SalawatiColors.TextSecondary,
+            textAlign = TextAlign.Center
+        )
         Spacer(modifier = Modifier.height(8.dp))
+    }
+
+    // Tapping a tile: daily goal + start counting, neither is lost.
+    dialogItem?.let { item ->
+        var goalText by remember(item.id) {
+            mutableStateOf(settings.tasbihTargetFor(item.id).toString())
+        }
+        var confirmDelete by remember(item.id) { mutableStateOf(false) }
+        val goal = parseGoalText(goalText)
+        val count = todayCounts[item.id] ?: 0
+        AlertDialog(
+            onDismissRequest = { dialogItem = null },
+            containerColor = Color(0xFF10244D),
+            title = {
+                Text(
+                    item.label,
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "عدّيت النهاردة $count" +
+                            if (count >= settings.tasbihTargetFor(item.id)) " — ✓ تم ورد اليوم"
+                            else "",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                    TasbihGoalField(
+                        value = goalText,
+                        onValueChange = { goalText = it },
+                        label = "هدف اليوم"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip3D(text = "٣٣", selected = goal == 33) { goalText = "33" }
+                        Chip3D(text = "١٠٠", selected = goal == 100) { goalText = "100" }
+                        Chip3D(text = "٥٠٠", selected = goal == 500) { goalText = "500" }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = {
+                                if (goal != null) onSetTarget(item.id, goal)
+                                dialogItem = null
+                            },
+                            enabled = goal != null
+                        ) {
+                            Text(
+                                "حفظ الهدف",
+                                fontWeight = FontWeight.Black,
+                                color = SalawatiColors.Gold
+                            )
+                        }
+                        TextButton(onClick = { onResetToday(item.id) }) {
+                            Text(
+                                "تصفير عدّ اليوم",
+                                fontWeight = FontWeight.Bold,
+                                color = SalawatiColors.TextSecondary
+                            )
+                        }
+                    }
+                    if (item.custom) {
+                        if (confirmDelete) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "متأكد؟",
+                                    fontWeight = FontWeight.Bold,
+                                    color = SalawatiColors.TextPrimary
+                                )
+                                TextButton(onClick = {
+                                    onDeleteCustom(item.id)
+                                    if (selectedId == item.id) {
+                                        selectedId = DhikrFormula.SUBHAN.id
+                                    }
+                                    dialogItem = null
+                                }) {
+                                    Text(
+                                        "أيوه، احذف",
+                                        fontWeight = FontWeight.Black,
+                                        color = Color(0xFFFF8A8A)
+                                    )
+                                }
+                                TextButton(onClick = { confirmDelete = false }) {
+                                    Text(
+                                        "لا",
+                                        fontWeight = FontWeight.Bold,
+                                        color = SalawatiColors.TextSecondary
+                                    )
+                                }
+                            }
+                        } else {
+                            TextButton(onClick = { confirmDelete = true }) {
+                                Text(
+                                    "حذف الذكر",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFF8A8A)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (goal != null) onSetTarget(item.id, goal)
+                        selectedId = item.id
+                        dialogItem = null
+                    },
+                    enabled = goal != null
+                ) {
+                    Text(
+                        if (item.id == selected.id) "كمّل العدّ" else "ابدأ العدّ",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.Gold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogItem = null }) {
+                    Text(
+                        "إغلاق",
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                }
+            }
+        )
+    }
+
+    // «+ إضافة ذكر»: name + daily goal, then it joins the grid.
+    if (showAddDialog) {
+        var newName by remember { mutableStateOf("") }
+        var newGoalText by remember { mutableStateOf("33") }
+        val newGoal = parseGoalText(newGoalText)
+        val canAdd = newName.isNotBlank() && newGoal != null
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            containerColor = Color(0xFF10244D),
+            title = {
+                Text(
+                    "إضافة ذكر",
+                    fontWeight = FontWeight.Black,
+                    color = SalawatiColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = {
+                            Text(
+                                "اسم الذكر",
+                                color = SalawatiColors.TextSecondary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                "مثال: يا حي يا قيوم",
+                                color = SalawatiColors.TextSecondary
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = SalawatiColors.TextPrimary,
+                            unfocusedTextColor = SalawatiColors.TextPrimary,
+                            focusedBorderColor = SalawatiColors.Gold,
+                            unfocusedBorderColor = SalawatiColors.Gold.copy(alpha = 0.45f),
+                            focusedContainerColor = Color.White.copy(alpha = 0.05f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                            cursorColor = SalawatiColors.Gold
+                        )
+                    )
+                    TasbihGoalField(
+                        value = newGoalText,
+                        onValueChange = { newGoalText = it },
+                        label = "هدف اليوم (العدد)"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip3D(text = "٣٣", selected = newGoal == 33) { newGoalText = "33" }
+                        Chip3D(text = "١٠٠", selected = newGoal == 100) { newGoalText = "100" }
+                        Chip3D(text = "٥٠٠", selected = newGoal == 500) { newGoalText = "500" }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (canAdd) {
+                            selectedId = onAddCustom(newName, newGoal ?: 33)
+                            showAddDialog = false
+                        }
+                    },
+                    enabled = canAdd
+                ) {
+                    Text(
+                        "إضافة وابدأ العدّ",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        color = SalawatiColors.Gold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text(
+                        "إلغاء",
+                        fontWeight = FontWeight.Bold,
+                        color = SalawatiColors.TextSecondary
+                    )
+                }
+            }
+        )
     }
 }

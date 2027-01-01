@@ -213,6 +213,19 @@ data class BackupEntry(
     val adhkarProgress: Map<String, Map<String, Int>> = emptyMap()
 )
 
+/**
+ * A dhikr the user added himself on the tasbih screen (v4.26). Its daily
+ * counts live in dhikrCounts under [id] like the built-in formulas, so
+ * statistics keep counting it. Deleting archives it instead of dropping
+ * the record, so past statistics keep their label; archived entries no
+ * longer show on the tasbih grid.
+ */
+data class CustomDhikr(
+    val id: String,
+    val name: String,
+    val archived: Boolean = false
+)
+
 /** A user-defined daily reminder (Prayer Settings → «تذكيراتك الخاصة»). */
 data class CustomReminder(
     val id: String,
@@ -301,9 +314,18 @@ data class AppSettings(
     val iqamaSoundUri: String = "",
     val iqamaSoundName: String = "",
     val bonusXp: Int = 0,
-    val xpGrantKeys: Set<String> = emptySet()
+    val xpGrantKeys: Set<String> = emptySet(),
+    // v4.26 (additive): tasbih daily goal per dhikr id (built-in formula
+    // ids and custom dhikr ids alike) and the user's own added adhkar.
+    // Missing goal = the old default of 33.
+    val tasbihTargets: Map<String, Int> = emptyMap(),
+    val customTasbihDhikr: List<CustomDhikr> = emptyList()
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
+
+    /** Daily tasbih goal for a dhikr id; 33 unless the user set his own. */
+    fun tasbihTargetFor(dhikrId: String): Int =
+        (tasbihTargets[dhikrId] ?: 33).coerceAtLeast(1)
 
     /** Sound URI for a prayer: Fajr may have its own file, else the general one. */
     fun adhanSoundUriFor(prayer: Prayer): String =

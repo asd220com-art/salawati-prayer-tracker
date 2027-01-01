@@ -12,8 +12,8 @@ android {
         applicationId = "com.salawati.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 31
-        versionName = "4.25.0"
+        versionCode = 32
+        versionName = "4.26.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

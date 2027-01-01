@@ -62,7 +62,8 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• إعدادات الصلاة وباقي القوائم الطويلة بترجع لنفس مكانك لما تفتح صفحة وترجع، مش من الأول."
+        "• المسبحة اتظبطت: الدائرة في النص ومربعات الأذكار تحتها، و«تم» لما تخلّص وردك.\n" +
+            "• دوس على أي مربع عشان تظبط هدف اليوم، وتقدر تضيف ذكر من عندك باسمه وعدده."
 
     fun currentVersion(context: Context): String {
         return try {

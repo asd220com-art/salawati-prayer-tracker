@@ -5,6 +5,7 @@ import com.salawati.app.model.AppPayload
 import com.salawati.app.model.AppSettings
 import com.salawati.app.model.BackgroundTheme
 import com.salawati.app.model.BackupEntry
+import com.salawati.app.model.CustomDhikr
 import com.salawati.app.model.CustomReminder
 import com.salawati.app.model.UserProfile
 import org.json.JSONArray
@@ -148,6 +149,19 @@ class PrayerStorage(context: Context) {
             val xpArr = JSONArray()
             p.settings.xpGrantKeys.forEach { xpArr.put(it) }
             st.put("xpGrantKeys", xpArr)
+            // v4.26 tasbih: per-dhikr daily goals + user-added adhkar.
+            val tasbihObj = JSONObject()
+            p.settings.tasbihTargets.forEach { (k, v) -> if (v > 0) tasbihObj.put(k, v) }
+            st.put("tasbihTargets", tasbihObj)
+            val customDhikrArr = JSONArray()
+            p.settings.customTasbihDhikr.forEach { d ->
+                val dObj = JSONObject()
+                dObj.put("id", d.id)
+                dObj.put("name", d.name)
+                dObj.put("archived", d.archived)
+                customDhikrArr.put(dObj)
+            }
+            st.put("customTasbihDhikr", customDhikrArr)
             root.put("settings", st)
 
             val bks = JSONArray()
@@ -268,7 +282,12 @@ class PrayerStorage(context: Context) {
                         iqamaSoundUri = stObj.optString("iqamaSoundUri", ""),
                         iqamaSoundName = stObj.optString("iqamaSoundName", ""),
                         bonusXp = stObj.optInt("bonusXp", 0).coerceAtLeast(0),
-                        xpGrantKeys = jsonToStringList(stObj.optJSONArray("xpGrantKeys")).toSet()
+                        xpGrantKeys = jsonToStringList(stObj.optJSONArray("xpGrantKeys")).toSet(),
+                        tasbihTargets = jsonToIntMap(stObj.optJSONObject("tasbihTargets"))
+                            .filterValues { it > 0 },
+                        customTasbihDhikr = parseCustomDhikr(
+                            stObj.optJSONArray("customTasbihDhikr")
+                        )
                     )
                     val backups = parseBackups(o.optJSONArray("backups"))
                     AppPayload(
@@ -431,6 +450,26 @@ class PrayerStorage(context: Context) {
                         hour = ro.optInt("hour", 8).coerceIn(0, 23),
                         minute = ro.optInt("minute", 0).coerceIn(0, 59),
                         enabled = ro.optBoolean("enabled", true)
+                    )
+                )
+            }
+            return list
+        }
+
+        private fun parseCustomDhikr(arr: JSONArray?): List<CustomDhikr> {
+            if (arr == null) return emptyList()
+            val list = mutableListOf<CustomDhikr>()
+            for (i in 0 until arr.length()) {
+                val dObj = arr.optJSONObject(i) ?: continue
+                val id = dObj.optString("id", "")
+                val name = dObj.optString("name", "").trim()
+                if (id.isBlank() || name.isBlank()) continue
+                if (list.any { it.id == id }) continue
+                list.add(
+                    CustomDhikr(
+                        id = id,
+                        name = name,
+                        archived = dObj.optBoolean("archived", false)
                     )
                 )
             }

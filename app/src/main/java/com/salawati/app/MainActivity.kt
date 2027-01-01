@@ -562,7 +562,11 @@ private fun SalawatiApp(
                         )
                         AppTab.TASBEEH -> TasbeehScreen(
                             state = state,
-                            onIncrementDhikr = { vm.incrementDhikr(it) }
+                            onIncrementDhikr = { vm.incrementDhikr(it) },
+                            onSetTarget = { id, target -> vm.setTasbihTarget(id, target) },
+                            onAddCustom = { name, target -> vm.addCustomDhikr(name, target) },
+                            onDeleteCustom = { vm.deleteCustomDhikr(it) },
+                            onResetToday = { vm.resetDhikrToday(it) }
                         )
                         AppTab.STATS -> StatsV3Screen(
                             state = state,

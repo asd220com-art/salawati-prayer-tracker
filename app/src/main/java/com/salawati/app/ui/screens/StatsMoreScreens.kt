@@ -1210,15 +1210,25 @@ fun StatsV3Screen(
             Spacer(modifier = Modifier.height(11.dp))
             val maxDhikrCount =
                 (selectedPeriodData.dhikrByFormula.values.maxOrNull() ?: 1).coerceAtLeast(1)
-            DhikrFormula.entries.forEach { formula ->
-                val count = selectedPeriodData.dhikrByFormula[formula.id] ?: 0
+            // Built-in formulas plus the user's own tasbih adhkar (v4.26);
+            // archived ones still show while the period has counts for them.
+            val dhikrRows: List<Pair<String, String>> =
+                DhikrFormula.entries.map { it.id to it.label } +
+                    state.settings.customTasbihDhikr
+                        .filter {
+                            !it.archived ||
+                                (selectedPeriodData.dhikrByFormula[it.id] ?: 0) > 0
+                        }
+                        .map { it.id to it.name }
+            dhikrRows.forEach { (formulaId, formulaLabel) ->
+                val count = selectedPeriodData.dhikrByFormula[formulaId] ?: 0
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        formula.label,
+                        formulaLabel,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = SalawatiColors.TextPrimary

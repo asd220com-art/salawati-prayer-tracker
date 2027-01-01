@@ -1280,7 +1280,9 @@ private fun assistantAnswer(state: UiState, rawQuery: String): AssistantReply {
         has("مسبحه", "تسبيح", "اسبح") -> {
             val todayDhikr = state.dhikrCounts[state.todayKey]?.values?.sum() ?: 0
             AssistantReply(
-                "المسبحة في الشريط السفلي، فيها 8 صيغ وهدف 33 أو 100 واهتزاز مع العدّ. " +
+                "المسبحة في الشريط السفلي: الدائرة في النص للعدّ، وتحتتها مربعات الأذكار، " +
+                    "دوس على أي مربع عشان تظبط هدف اليوم أو تبدأ تعدّه، وتقدر تضيف ذكر من عندك، " +
+                    "ولما تخلّص وردك بيظهر «تم» في المربع. " +
                     "النهاردة عدّيت $todayDhikr مرة في الأذكار والتسبيح. تقبّل الله 🌿",
                 AssistantAction.TASBEEH
             )

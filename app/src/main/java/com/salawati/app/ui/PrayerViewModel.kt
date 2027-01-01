@@ -213,6 +213,61 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         persist()
     }
 
+    /** v4.26: save the user's daily tasbih goal for one dhikr. */
+    fun setTasbihTarget(dhikrId: String, target: Int) {
+        val goal = target.coerceIn(1, 100_000)
+        updateSettings { st ->
+            st.copy(tasbihTargets = st.tasbihTargets + (dhikrId to goal))
+        }
+    }
+
+    /**
+     * v4.26: add the user's own dhikr to the tasbih with its daily goal.
+     * Returns the new id so the screen can select it right away.
+     */
+    fun addCustomDhikr(name: String, target: Int): String {
+        val cleanName = name.trim().take(80)
+        val id = "custom_" + System.currentTimeMillis().toString(36)
+        if (cleanName.isBlank()) return id
+        val goal = target.coerceIn(1, 100_000)
+        updateSettings { st ->
+            st.copy(
+                customTasbihDhikr = st.customTasbihDhikr +
+                    com.salawati.app.model.CustomDhikr(id = id, name = cleanName),
+                tasbihTargets = st.tasbihTargets + (id to goal)
+            )
+        }
+        return id
+    }
+
+    /**
+     * v4.26: remove a user-added dhikr from the tasbih grid. It is
+     * archived, not erased, so its past counts keep their name in
+     * statistics. Built-in formulas cannot be deleted.
+     */
+    fun deleteCustomDhikr(dhikrId: String) {
+        updateSettings { st ->
+            st.copy(
+                customTasbihDhikr = st.customTasbihDhikr.map { d ->
+                    if (d.id == dhikrId) d.copy(archived = true) else d
+                }
+            )
+        }
+    }
+
+    /** v4.26: zero today's count for one dhikr (from its dialog). */
+    fun resetDhikrToday(dhikrId: String) {
+        val today = _state.value.todayKey
+        _state.update { st ->
+            val all = st.dhikrCounts.toMutableMap()
+            val day = (all[today] ?: emptyMap()).toMutableMap()
+            day.remove(dhikrId)
+            if (day.isEmpty()) all.remove(today) else all[today] = day
+            st.copy(dhikrCounts = all)
+        }
+        persist()
+    }
+
     /**
      * Awards bonus XP once per grant key (persisted), so resetting or
      * re-reading the same dhikr on the same day cannot farm points.
