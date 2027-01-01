@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Base64
 
 plugins {
@@ -64,37 +65,38 @@ android {
     }
 }
 
-// Launcher icon (v4.30): ALaa's chosen artwork (gold «زاد», crescent
+// Launcher icon (v4.30): ALaa's chosen artwork (gold Zad, crescent
 // and lit mosque on royal navy). The snapshot push is text-only, so
 // the foreground PNG (the picture itself, inset into the adaptive
 // safe zone on transparency) travels Base64 in app/icon/ and is
 // decoded here at build time into a generated resource. Legacy
 // mipmaps for pre-adaptive devices come from the same bytes.
-val zadIconResDir = layout.buildDirectory.dir("generated/zadIconRes")
-val generateZadLauncherIcon by tasks.registering {
-    val iconSource = layout.projectDirectory.file("icon/zad-launcher-icon.b64")
-    inputs.file(iconSource)
+val zadIconSource = file("icon/zad-launcher-icon.b64")
+val zadIconResDir = file("$buildDir/generated/zadIconRes")
+val generateZadLauncherIcon = tasks.register("generateZadLauncherIcon") {
+    inputs.file(zadIconSource)
     outputs.dir(zadIconResDir)
     doLast {
-        val bytes = Base64.getMimeDecoder()
-            .decode(iconSource.get().asFile.readText())
-        val base = zadIconResDir.get().asFile
+        val bytes = Base64.getMimeDecoder().decode(zadIconSource.readText())
         listOf(
             "drawable-xxxhdpi/ic_launcher_foreground_img.png",
             "mipmap-xxxhdpi/ic_launcher.png",
             "mipmap-xxxhdpi/ic_launcher_round.png"
         ).forEach { relative ->
-            val out = base.resolve(relative)
+            val out = File(zadIconResDir, relative)
             out.parentFile.mkdirs()
             out.writeBytes(bytes)
         }
     }
 }
-android.sourceSets.getByName("main") {
-    res.srcDir(files(zadIconResDir).builtBy(generateZadLauncherIcon))
+android.sourceSets.getByName("main").res.srcDir(zadIconResDir)
+tasks.configureEach {
+    if (name == "preBuild" ||
+        (name.startsWith("merge") && name.endsWith("Resources"))
+    ) {
+        dependsOn(generateZadLauncherIcon)
+    }
 }
-tasks.matching { it.name.contains("merge") && it.name.contains("Resources") }
-    .configureEach { dependsOn(generateZadLauncherIcon) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
