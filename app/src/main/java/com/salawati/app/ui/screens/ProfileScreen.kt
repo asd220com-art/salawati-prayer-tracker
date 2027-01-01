@@ -23,8 +23,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import com.salawati.app.data.GoogleAuthManager
-import com.salawati.app.model.UserProfile
+import com.salawati.app.auth.GoogleAuthManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -165,7 +164,7 @@ fun ProfileScreen(
     state: UiState,
     onSaveName: (String) -> Unit,
     onSelectAvatar: (String) -> Unit,
-    onGoogleSignedIn: (UserProfile) -> Unit = {},
+    onGoogleSignedIn: (String, String) -> Unit = { _, _ -> },
     onRequestSignOut: () -> Unit = {},
     onOpenPoints: () -> Unit = {}
 ) {
@@ -175,12 +174,12 @@ fun ProfileScreen(
     val signInLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val profile = GoogleAuthManager.accountFromResult(result.data)
-        if (profile != null) {
+        try {
+            val account = GoogleAuthManager.accountFromResult(result.data)
             signInError = null
-            onGoogleSignedIn(profile)
-        } else {
-            signInError = "ما تمش تسجيل الدخول، جرّب تاني"
+            onGoogleSignedIn(account.displayName.orEmpty(), account.email.orEmpty())
+        } catch (e: Throwable) {
+            signInError = e.message ?: "ما تمش تسجيل الدخول، جرّب تاني"
         }
     }
     val name = resolvedProfileName(state)
@@ -781,6 +780,8 @@ private fun DrawScope.drawPersonAvatar(person: PersonAvatar) {
             // Lens glint
             lineF(0.395f, 0.462f, 0.435f, 0.408f, Color.White.copy(alpha = 0.35f), 0.014f)
             lineF(0.545f, 0.462f, 0.585f, 0.408f, Color.White.copy(alpha = 0.35f), 0.014f)
+        }
+
         PersonAvatar.BOY -> {
             val skinL = Color(0xFFFBD9AE); val skinM = Color(0xFFF2BE86); val skinS = Color(0xFFD69C66)
             val hair = Color(0xFF3A2413); val hairLight = Color(0xFF5C3B20)
@@ -863,8 +864,6 @@ private fun DrawScope.drawPersonAvatar(person: PersonAvatar) {
             faceFeatures(browColor = hair, lipColor = Color(0xFF8A4B34), mouthY = 0.555f)
             arcF(0.468f, 0.535f, 0.036f, 0.020f, 15f, 150f, hair, 0.026f)
             arcF(0.532f, 0.535f, 0.036f, 0.020f, 15f, 150f, hair, 0.026f)
-        }
-
         }
     }
 }
