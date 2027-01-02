@@ -62,9 +62,9 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• الأذان يكمّل للآخر من غير ما يفصل.\n" +
-            "• الصلاة على النبي ما تدخلش أثناء الأذان، وتيجي بعده.\n" +
-            "• أزرار الصوت تعلّي وتوطّي الأذان وهو شغال، والمستوى يرجع زي ما كان بعده."
+        "• المصحف كامل بالرسم العثماني من غير نت، بفهرس سور وأجزاء وبحث.\n" +
+            "• أكمل من حيث وقفت، وقراءة ليلية وتكبير خط.\n" +
+            "• ورد يومي وختمة بنقاط وتذكير، وتقدمها في الإحصائيات والمساعد."
 
     fun currentVersion(context: Context): String {
         return try {

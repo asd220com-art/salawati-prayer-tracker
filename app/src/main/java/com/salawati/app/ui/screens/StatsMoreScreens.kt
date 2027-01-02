@@ -53,6 +53,8 @@ import com.salawati.app.model.PrayerStatus
 import com.salawati.app.model.StatsPeriod
 import com.salawati.app.model.SunnahPrayer
 import com.salawati.app.prayer.PrayerTimes
+import com.salawati.app.quran.QuranKhatma
+import com.salawati.app.quran.QuranMeta
 import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.ui.UiState
 import com.salawati.app.ui.components.Card3D
@@ -304,6 +306,77 @@ fun StatsV3Screen(
                 .weight(1f)
                 .verticalScroll(rememberSessionScrollState("stats"))
         ) {
+
+        /* ------------------------- Khatma (v4.37) ------------------------- */
+        run {
+            val khatma = QuranKhatma.info(state.settings, today)
+            if (khatma != null) {
+                Card3D(corner = 20.dp, contentPadding = 12.dp) {
+                    Text(
+                        "🌿 الختمة والورد",
+                        color = SalawatiColors.Gold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Spacer(modifier = Modifier.height(5.dp))
+                    if (khatma.completed) {
+                        Text(
+                            "أتممت ختمتك 🎉 · أيام ورد مكتملة: " +
+                                "${state.settings.quranWirdDoneDates.size}",
+                            color = SalawatiColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Text(
+                            "تقدم الختمة ${khatma.percent}٪ · باقي " +
+                                "${khatma.remainingAyahs} آية (${khatma.remainingPages} صفحة)",
+                            color = SalawatiColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        ProgressBar3D(progress = khatma.percent / 100f)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            if (khatma.wirdDoneToday) {
+                                "ورد النهاردة تم ✓ · أيام ورد مكتملة: " +
+                                    "${state.settings.quranWirdDoneDates.size}"
+                            } else {
+                                "ورد النهاردة: " + QuranKhatma.rangeLabel(
+                                    khatma.wirdStartOrdinal, khatma.wirdEndOrdinal
+                                )
+                            },
+                            color = SalawatiColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            } else if (state.settings.quranLastSurah in 1..114) {
+                Card3D(corner = 20.dp, contentPadding = 12.dp) {
+                    Text(
+                        "📖 المصحف",
+                        color = SalawatiColors.Gold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "آخر موضع: " + QuranMeta.labelOf(
+                            state.settings.quranLastSurah,
+                            state.settings.quranLastAyah
+                        ) + " · لسه مفيش ختمة شغالة",
+                        color = SalawatiColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
 
         /* ------------------------- Monthly calendar ------------------------- */
         val todayCal = DateUtils.parseKey(today)
@@ -1515,7 +1588,8 @@ fun MoreScreen(
     onOpenQibla: () -> Unit,
     onOpenPrayerSettings: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
-    onOpenSalawat: () -> Unit = {}
+    onOpenSalawat: () -> Unit = {},
+    onOpenMushaf: () -> Unit = {}
 ) {
     // v4.23 cleanup: «المزيد» is a clean hub for the non-daily sections.
     // The inline adhan/reminder toggles and direct backup buttons that
@@ -1565,6 +1639,12 @@ fun MoreScreen(
         }
         Spacer(modifier = Modifier.height(15.dp))
 
+        MenuRow3D(
+            kind = DrawnKind.BOOK,
+            title = "المصحف",
+            subtitle = mushafHomeSummary(state),
+            onClick = onOpenMushaf
+        )
         MenuRow3D(
             kind = DrawnKind.TROPHY,
             title = "سجل الصلاة والإحصائيات",

@@ -117,7 +117,8 @@ enum class AssistantAction(val label: String) {
     QIBLA("افتح القبلة"),
     SETTINGS("افتح الإعدادات"),
     MORE("افتح المزيد"),
-    PROFILE("افتح بروفايلي")
+    PROFILE("افتح بروفايلي"),
+    MUSHAF("افتح المصحف")
 }
 
 private data class ChatMessage(
@@ -147,6 +148,8 @@ private val SUGGESTIONS = listOf(
     "القبلة فين؟",
     "إزاي أحدّث التطبيق؟",
     "إزاي أعمل نسخة احتياطية؟",
+    "أنا فين في الختمة؟",
+    "وردي النهاردة إيه؟",
     "مواقيت الصلاة النهاردة",
     "فضل صلاة الفجر؟"
 )
@@ -1336,6 +1339,49 @@ private fun assistantAnswer(state: UiState, rawQuery: String): AssistantReply {
     }
 
     return when {
+        // Mushaf/khatma (v4.37): answered from the real saved state,
+        // before anything that could send the question online.
+        has("ختمه", "ختمتي", "وردي", "ورد اليوم", "ورد النهارد", "اخر موضع",
+            "وقفت فين", "وقفت عند", "المصحف", "اكمل قراءه", "اكمل من حيث") -> {
+            val khatma = com.salawati.app.quran.QuranKhatma.info(settings, state.todayKey)
+            val lastLabel = if (settings.quranLastSurah in 1..114) {
+                com.salawati.app.quran.QuranMeta.labelOf(
+                    settings.quranLastSurah, settings.quranLastAyah
+                )
+            } else {
+                null
+            }
+            val text = when {
+                khatma == null && lastLabel == null ->
+                    "لسه مابدأتش قراءة في المصحف. افتح المصحف من الرئيسية، " +
+                        "وابدأ من الفاتحة أو اعمل ختمة: ورد اليوم +50 نقطة، " +
+                        "وإتمام الختمة +1000 نقطة 🌿"
+                khatma == null ->
+                    "آخر موضع وقفت عنده: $lastLabel. ولسه مفيش ختمة شغالة، " +
+                        "تقدر تبدأ ختمة من صفحة المصحف وتختار مدتها، " +
+                        "وورد اليوم عليها +50 نقطة وإتمامها +1000 نقطة 🌿"
+                khatma.completed ->
+                    "أتممت ختمتك 🎉 بارك الله فيك. آخر موضع: " +
+                        (lastLabel ?: "نهاية المصحف") +
+                        ". تقدر تبدأ ختمة جديدة من صفحة المصحف."
+                else -> {
+                    val wird = if (khatma.wirdDoneToday) {
+                        "ورد النهاردة تم ✓"
+                    } else {
+                        "ورد النهاردة: " +
+                            com.salawati.app.quran.QuranKhatma.rangeLabel(
+                                khatma.wirdStartOrdinal, khatma.wirdEndOrdinal
+                            ) + " (صفحة ${khatma.wirdStartPage} لحد ${khatma.wirdEndPage})"
+                    }
+                    "انت في الختمة عند ${khatma.percent}٪، باقي " +
+                        "${khatma.remainingAyahs} آية (${khatma.remainingPages} صفحة)، " +
+                        "وموعد الإتمام حسب خطتك ${khatma.expectedFinishKey}. $wird. " +
+                        "إتمام الورد +50 نقطة وإتمام الختمة +1000 نقطة 🌿"
+                }
+            }
+            AssistantReply(text, AssistantAction.MUSHAF)
+        }
+
         has("السلام عليكم", "اهلا", "مرحبا", "صباح الخير", "مساء الخير", "ازيك") ->
             AssistantReply(
                 "وعليكم السلام ورحمة الله 🌿 أهلاً بيك. اسألني عن الصلاة الجاية، " +

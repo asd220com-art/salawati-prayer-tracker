@@ -143,6 +143,24 @@ class PrayerStorage(context: Context) {
             st.put("salawatPauseStart", p.settings.salawatPauseStart)
             st.put("salawatPauseEnd", p.settings.salawatPauseEnd)
             st.put("prayerTimeOffsetSeconds", p.settings.prayerTimeOffsetSeconds)
+            // v4.37 mushaf + khatma (additive; v stays 2).
+            st.put("quranLastSurah", p.settings.quranLastSurah)
+            st.put("quranLastAyah", p.settings.quranLastAyah)
+            st.put("quranBookmarkSurah", p.settings.quranBookmarkSurah)
+            st.put("quranBookmarkAyah", p.settings.quranBookmarkAyah)
+            st.put("quranNightMode", p.settings.quranNightMode)
+            st.put("quranFontSize", p.settings.quranFontSize)
+            st.put("quranKhatmaId", p.settings.quranKhatmaId)
+            st.put("quranKhatmaStartDate", p.settings.quranKhatmaStartDate)
+            st.put("quranKhatmaDays", p.settings.quranKhatmaDays)
+            st.put("quranKhatmaStartOrdinal", p.settings.quranKhatmaStartOrdinal)
+            st.put("quranKhatmaProgressOrdinal", p.settings.quranKhatmaProgressOrdinal)
+            st.put("quranKhatmaCompleted", p.settings.quranKhatmaCompleted)
+            val wirdArr = JSONArray()
+            p.settings.quranWirdDoneDates.forEach { wirdArr.put(it) }
+            st.put("quranWirdDoneDates", wirdArr)
+            st.put("quranReminderEnabled", p.settings.quranReminderEnabled)
+            st.put("quranReminderTime", p.settings.quranReminderTime)
             st.put("salawatSoundUri", p.settings.salawatSoundUri)
             st.put("salawatSoundName", p.settings.salawatSoundName)
             st.put("iqamaEnabled", p.settings.iqamaEnabled)
@@ -310,6 +328,28 @@ class PrayerStorage(context: Context) {
                         prayerTimeOffsetSeconds = stObj.optInt(
                             "prayerTimeOffsetSeconds", 0
                         ).coerceIn(-300, 300),
+                        quranLastSurah = stObj.optInt("quranLastSurah", 0).coerceIn(0, 114),
+                        quranLastAyah = stObj.optInt("quranLastAyah", 0).coerceIn(0, 286),
+                        quranBookmarkSurah = stObj.optInt("quranBookmarkSurah", 0).coerceIn(0, 114),
+                        quranBookmarkAyah = stObj.optInt("quranBookmarkAyah", 0).coerceIn(0, 286),
+                        quranNightMode = stObj.optBoolean("quranNightMode", false),
+                        quranFontSize = stObj.optInt("quranFontSize", 28).coerceIn(20, 44),
+                        quranKhatmaId = stObj.optLong("quranKhatmaId", 0L).coerceAtLeast(0L),
+                        quranKhatmaStartDate = stObj.optString("quranKhatmaStartDate", ""),
+                        quranKhatmaDays = stObj.optInt("quranKhatmaDays", 0).coerceIn(0, 3650),
+                        quranKhatmaStartOrdinal = stObj.optInt(
+                            "quranKhatmaStartOrdinal", 0
+                        ).coerceIn(0, 6236),
+                        quranKhatmaProgressOrdinal = stObj.optInt(
+                            "quranKhatmaProgressOrdinal", 0
+                        ).coerceIn(0, 6236),
+                        quranKhatmaCompleted = stObj.optBoolean("quranKhatmaCompleted", false),
+                        quranWirdDoneDates = jsonToStringList(
+                            stObj.optJSONArray("quranWirdDoneDates")
+                        ).toSet(),
+                        quranReminderEnabled = stObj.optBoolean("quranReminderEnabled", false),
+                        quranReminderTime = stObj.optString("quranReminderTime", "07:00")
+                            .ifBlank { "07:00" },
                         salawatSoundUri = stObj.optString("salawatSoundUri", ""),
                         salawatSoundName = stObj.optString("salawatSoundName", ""),
                         iqamaEnabled = stObj.optBoolean("iqamaEnabled", false),

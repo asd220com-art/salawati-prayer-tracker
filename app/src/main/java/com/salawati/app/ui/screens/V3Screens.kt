@@ -177,7 +177,8 @@ fun HomeScreen(
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onTogglePrayer: (Prayer) -> Unit,
-    onOpenPoints: () -> Unit = {}
+    onOpenPoints: () -> Unit = {},
+    onOpenMushaf: () -> Unit = {}
 ) {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val isMorning = hour in 4..11
@@ -365,6 +366,39 @@ fun HomeScreen(
                         modifier = Modifier.width(104.dp)
                     )
                 }
+            }
+        }
+
+        // Mushaf card (v4.37): continue reading + khatma progress.
+        Card3D(corner = 20.dp, contentPadding = 12.dp, onClick = onOpenMushaf) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DrawnIcon(DrawnKind.BOOK, modifier = Modifier.size(40.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "المصحف",
+                        color = SalawatiColors.Gold,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        mushafHomeSummary(state),
+                        color = SalawatiColors.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+                Text(
+                    "‹",
+                    color = SalawatiColors.Gold,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Black
+                )
             }
         }
 

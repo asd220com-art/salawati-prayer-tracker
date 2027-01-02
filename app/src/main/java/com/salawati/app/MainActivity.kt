@@ -106,6 +106,7 @@ import com.salawati.app.ui.screens.ZadRobotIcon
 import com.salawati.app.ui.screens.AppTab
 import com.salawati.app.ui.screens.HomeScreen
 import com.salawati.app.ui.screens.MoreScreen
+import com.salawati.app.ui.screens.MushafScreen
 import com.salawati.app.ui.screens.PointsScreen
 import com.salawati.app.ui.screens.OnboardingScreen
 import com.salawati.app.ui.screens.PrayerStatusSheet
@@ -134,9 +135,27 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     private var vmRef: PrayerViewModel? = null
 
+    companion object {
+        /** Set by the quran-wird notification tap (v4.37). */
+        val openMushafRequest =
+            kotlinx.coroutines.flow.MutableStateFlow(false)
+        const val EXTRA_OPEN_MUSHAF = "open_mushaf"
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_MUSHAF, false)) {
+            openMushafRequest.value = true
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (intent?.getBooleanExtra(EXTRA_OPEN_MUSHAF, false) == true) {
+            openMushafRequest.value = true
+        }
         ReminderScheduler.scheduleAll(applicationContext)
         // Background update checks + clear stale update notifications
         // once the installed version is the newest announced one.
@@ -229,7 +248,8 @@ private enum class SubPage(val title: String) {
     ASSISTANT("مساعد زاد"),
     SALAWAT_SETTINGS("تذكير الصلاة على النبي ﷺ"),
     ADHAN_LIBRARY("مكتبة أصوات المؤذنين"),
-    POINTS("نقاطي")
+    POINTS("نقاطي"),
+    MUSHAF("المصحف")
 }
 
 /** One entry in the real back stack: a bottom-nav tab, a sub page, or an adhkar reader. */
@@ -271,6 +291,13 @@ private fun SalawatiApp(
     fun goBack() {
         activePrayerSheet = null
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
+    val openMushaf by MainActivity.openMushafRequest.collectAsState()
+    LaunchedEffect(openMushaf) {
+        if (openMushaf) {
+            MainActivity.openMushafRequest.value = false
+            push(Dest.Sub(SubPage.MUSHAF))
+        }
     }
     BackHandler(enabled = backStack.size > 1) { goBack() }
     // Back while the prayer-status sheet is open closes only the sheet and
@@ -418,6 +445,19 @@ private fun SalawatiApp(
                         SubPage.POINTS -> SubPageScaffold(title = SubPage.POINTS.title, onBack = { goBack() }) {
                             PointsScreen(state = state)
                         }
+                        SubPage.MUSHAF -> SubPageScaffold(title = SubPage.MUSHAF.title, onBack = { goBack() }) {
+                            MushafScreen(
+                                state = state,
+                                onSetLastPosition = vm::setQuranLastPosition,
+                                onSetBookmark = vm::setQuranBookmark,
+                                onStartKhatma = vm::startQuranKhatma,
+                                onCancelKhatma = vm::cancelQuranKhatma,
+                                onCompleteWird = vm::completeQuranWirdToday,
+                                onAdvanceKhatma = vm::advanceQuranKhatmaTo,
+                                onUpdateSettings = vm::updateSettings,
+                                onShowToast = vm::showToast
+                            )
+                        }
                         SubPage.MORE -> SubPageScaffold(title = SubPage.MORE.title, onBack = { goBack() }) {
                             MoreScreen(
                                 state = state,
@@ -426,7 +466,8 @@ private fun SalawatiApp(
                                 onOpenQibla = { push(Dest.Sub(SubPage.QIBLA)) },
                                 onOpenPrayerSettings = { push(Dest.Sub(SubPage.PRAYER_SETTINGS)) },
                                 onOpenProfile = { push(Dest.Sub(SubPage.PROFILE)) },
-                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) }
+                                onOpenSalawat = { push(Dest.Sub(SubPage.SALAWAT_SETTINGS)) },
+                                onOpenMushaf = { push(Dest.Sub(SubPage.MUSHAF)) }
                             )
                         }
                         SubPage.SETTINGS -> SubPageScaffold(title = SubPage.SETTINGS.title, onBack = { goBack() }) {
@@ -540,6 +581,7 @@ private fun SalawatiApp(
                                         AssistantAction.SETTINGS -> push(Dest.Sub(SubPage.SETTINGS))
                                         AssistantAction.MORE -> push(Dest.Sub(SubPage.MORE))
                                         AssistantAction.PROFILE -> push(Dest.Sub(SubPage.PROFILE))
+                                        AssistantAction.MUSHAF -> push(Dest.Sub(SubPage.MUSHAF))
                                     }
                                 }
                             )
@@ -556,7 +598,8 @@ private fun SalawatiApp(
                                 vm.goToToday()
                                 activePrayerSheet = prayer
                             },
-                            onOpenPoints = { push(Dest.Sub(SubPage.POINTS)) }
+                            onOpenPoints = { push(Dest.Sub(SubPage.POINTS)) },
+                            onOpenMushaf = { push(Dest.Sub(SubPage.MUSHAF)) }
                         )
                         AppTab.PRAYER -> PrayerTabScreen(
                             state = state,

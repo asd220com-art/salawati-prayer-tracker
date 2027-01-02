@@ -20,6 +20,8 @@ import com.salawati.app.model.StatsPeriod
 import com.salawati.app.model.StreakInfo
 import com.salawati.app.model.SunnahPrayer
 import com.salawati.app.model.UserProfile
+import com.salawati.app.quran.QuranKhatma
+import com.salawati.app.quran.QuranMeta
 import com.salawati.app.util.DateUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -616,6 +618,153 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    // ---- Mushaf + khatma (v4.37) ----
+
+    /** Auto-saved last read position; called as the reader scrolls. */
+    fun setQuranLastPosition(surah: Int, ayah: Int) {
+        val s = surah.coerceIn(1, 114)
+        val a = ayah.coerceIn(1, QuranMeta.surah(s).ayahCount)
+        val cur = _state.value.settings
+        if (cur.quranLastSurah == s && cur.quranLastAyah == a) return
+        _state.update { st ->
+            st.copy(settings = st.settings.copy(quranLastSurah = s, quranLastAyah = a))
+        }
+        persist()
+    }
+
+    fun setQuranBookmark(surah: Int, ayah: Int) {
+        val s = surah.coerceIn(1, 114)
+        val a = ayah.coerceIn(1, QuranMeta.surah(s).ayahCount)
+        _state.update { st ->
+            st.copy(
+                settings = st.settings.copy(
+                    quranBookmarkSurah = s, quranBookmarkAyah = a
+                )
+            )
+        }
+        persist()
+        showToast("اتحفظت العلامة عند ${QuranMeta.labelOf(s, a)} 🔖")
+    }
+
+    /**
+     * Starts a khatma of [days] days, either from Al-Fatiha or from the
+     * last read position. A fresh id each time, so its +1000 completion
+     * points can be granted once per khatma.
+     */
+    fun startQuranKhatma(days: Int, fromLastPosition: Boolean) {
+        val cleanDays = days.coerceIn(1, 3650)
+        val cur = _state.value.settings
+        val startOrdinal = if (fromLastPosition && cur.quranLastSurah in 1..114) {
+            QuranMeta.ordinalOf(cur.quranLastSurah, cur.quranLastAyah)
+        } else {
+            0
+        }
+        _state.update { st ->
+            st.copy(
+                settings = st.settings.copy(
+                    quranKhatmaId = System.currentTimeMillis(),
+                    quranKhatmaStartDate = _state.value.todayKey,
+                    quranKhatmaDays = cleanDays,
+                    quranKhatmaStartOrdinal = startOrdinal,
+                    quranKhatmaProgressOrdinal = startOrdinal,
+                    quranKhatmaCompleted = false
+                )
+            )
+        }
+        persist()
+        showToast("بدأت ختمة $cleanDays يوم، ربنا يتقبل 🌿")
+    }
+
+    fun cancelQuranKhatma() {
+        _state.update { st ->
+            st.copy(
+                settings = st.settings.copy(
+                    quranKhatmaId = 0L,
+                    quranKhatmaStartDate = "",
+                    quranKhatmaDays = 0,
+                    quranKhatmaStartOrdinal = 0,
+                    quranKhatmaProgressOrdinal = 0,
+                    quranKhatmaCompleted = false
+                )
+            )
+        }
+        persist()
+        showToast("اتلغت الختمة")
+    }
+
+    /**
+     * Advances khatma progress to just past [ordinal] (the ayah the
+     * user actually reached). Grants today's wird points (+50, once
+     * per date) when today's target is reached, and the khatma points
+     * (+1000, once per khatma) at the very end. Never moves backwards.
+     */
+    fun advanceQuranKhatmaTo(ordinal: Int) {
+        val cur = _state.value.settings
+        val info = QuranKhatma.info(cur, _state.value.todayKey) ?: return
+        if (info.completed) return
+        val target = (ordinal + 1).coerceIn(
+            cur.quranKhatmaProgressOrdinal, QuranMeta.TOTAL_AYAHS
+        )
+        if (target <= cur.quranKhatmaProgressOrdinal) return
+        applyQuranProgress(target)
+    }
+
+    /** «أتممت ورد النهاردة»: progress jumps to today's wird target. */
+    fun completeQuranWirdToday() {
+        val cur = _state.value.settings
+        val info = QuranKhatma.info(cur, _state.value.todayKey) ?: return
+        if (info.completed || info.wirdDoneToday) return
+        applyQuranProgress(info.wirdEndOrdinal)
+    }
+
+    private fun applyQuranProgress(targetOrdinal: Int) {
+        val today = _state.value.todayKey
+        val before = QuranKhatma.info(_state.value.settings, today) ?: return
+        val target = targetOrdinal.coerceIn(0, QuranMeta.TOTAL_AYAHS)
+        val finishedKhatma = target >= QuranMeta.TOTAL_AYAHS
+        val wirdReached = target >= before.wirdEndOrdinal
+        _state.update { st ->
+            st.copy(
+                settings = st.settings.copy(
+                    quranKhatmaProgressOrdinal = target,
+                    quranKhatmaCompleted = st.settings.quranKhatmaCompleted ||
+                        finishedKhatma,
+                    quranWirdDoneDates = if (wirdReached) {
+                        st.settings.quranWirdDoneDates + today
+                    } else {
+                        st.settings.quranWirdDoneDates
+                    }
+                )
+            )
+        }
+        persist()
+        var granted = 0
+        if (wirdReached) {
+            granted += grantBonusXp("quran-wird:$today", QuranKhatma.WIRD_POINTS)
+        }
+        if (finishedKhatma) {
+            granted += grantBonusXp(
+                "quran-khatma:${_state.value.settings.quranKhatmaId}",
+                QuranKhatma.KHATMA_POINTS
+            )
+            showToast(
+                if (granted > 0) {
+                    "ما شاء الله، أتممت الختمة 🎉 (+$granted نقطة)"
+                } else {
+                    "ما شاء الله، أتممت الختمة 🎉"
+                }
+            )
+        } else if (wirdReached) {
+            showToast(
+                if (granted > 0) {
+                    "أتممت ورد النهاردة ✓ (+$granted نقطة)"
+                } else {
+                    "أتممت ورد النهاردة ✓"
+                }
+            )
+        }
+    }
+
     fun setProfileName(name: String) {
         val clean = name.trim().take(30)
         _state.update { it.copy(settings = it.settings.copy(profileName = clean)) }
@@ -976,7 +1125,18 @@ class PrayerViewModel(application: Application) : AndroidViewModel(application) 
                     qadaDone = emptyMap(),
                     qadaLog = emptyList(),
                     bonusXp = 0,
-                    xpGrantKeys = emptySet()
+                    xpGrantKeys = emptySet(),
+                    quranLastSurah = 0,
+                    quranLastAyah = 0,
+                    quranBookmarkSurah = 0,
+                    quranBookmarkAyah = 0,
+                    quranKhatmaId = 0L,
+                    quranKhatmaStartDate = "",
+                    quranKhatmaDays = 0,
+                    quranKhatmaStartOrdinal = 0,
+                    quranKhatmaProgressOrdinal = 0,
+                    quranKhatmaCompleted = false,
+                    quranWirdDoneDates = emptySet()
                 )
             )
         }

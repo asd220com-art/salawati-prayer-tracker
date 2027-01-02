@@ -353,7 +353,29 @@ data class AppSettings(
     // v4.34 (additive): manual seconds trim applied to every prayer
     // time (computed or manual) so the adhan can match the user's
     // own mosque to the second. Range -300..300, default 0.
-    val prayerTimeOffsetSeconds: Int = 0
+    val prayerTimeOffsetSeconds: Int = 0,
+    // v4.37 (additive): mushaf reading + khatma. Last read position and
+    // the manual bookmark are (surah, ayah), 0 = none yet. Khatma
+    // progress is a 0-based ayah ordinal (next ayah to read), so the
+    // wird/khatma maths is exact across surah boundaries.
+    val quranLastSurah: Int = 0,
+    val quranLastAyah: Int = 0,
+    val quranBookmarkSurah: Int = 0,
+    val quranBookmarkAyah: Int = 0,
+    val quranNightMode: Boolean = false,
+    /** Mushaf reading font size in sp (20..44), independent of app font. */
+    val quranFontSize: Int = 28,
+    /** Khatma identity (start millis); 0 = no khatma. Points grant once per id. */
+    val quranKhatmaId: Long = 0L,
+    val quranKhatmaStartDate: String = "",
+    val quranKhatmaDays: Int = 0,
+    val quranKhatmaStartOrdinal: Int = 0,
+    val quranKhatmaProgressOrdinal: Int = 0,
+    val quranKhatmaCompleted: Boolean = false,
+    /** Date keys whose daily wird was completed (+50 once per date). */
+    val quranWirdDoneDates: Set<String> = emptySet(),
+    val quranReminderEnabled: Boolean = false,
+    val quranReminderTime: String = "07:00"
 ) {
     fun adhanOn(prayerId: String): Boolean = adhanEnabled[prayerId] ?: true
 

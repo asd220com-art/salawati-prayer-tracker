@@ -35,6 +35,7 @@ object ReminderScheduler {
     const val ACTION_CUSTOM = "com.salawati.app.CUSTOM_REMINDER"
     const val ACTION_STOP_ADHAN = "com.salawati.app.STOP_ADHAN"
     const val ACTION_IQAMA = "com.salawati.app.IQAMA"
+    const val ACTION_QURAN_WIRD = "com.salawati.app.QURAN_WIRD_REMINDER"
     const val EXTRA_PRAYER = "prayer_id"
     const val EXTRA_TRIGGER_AT = "trigger_at"
     const val EXTRA_PRAYER_AT = "prayer_at"
@@ -54,6 +55,7 @@ object ReminderScheduler {
     private const val REQ_WIRD_MORNING = 2300
     private const val REQ_WIRD_EVENING = 2301
     private const val REQ_KAHF = 2400
+    private const val REQ_QURAN_WIRD = 2500
     private const val REQ_CUSTOM_BASE = 10000
     private const val REQ_CUSTOM_SPAN = 1000
 
@@ -81,6 +83,7 @@ object ReminderScheduler {
         scheduleSalawat(context, settings)
         scheduleAdhkar(context, settings)
         scheduleWird(context, settings)
+        scheduleQuranWird(context, settings)
         scheduleKahf(context, settings)
         scheduleCustom(context, settings)
         scheduleWeekly(context, settings)
@@ -377,6 +380,28 @@ object ReminderScheduler {
         }
         val hm = PrayerTimes.parseHhMm(settings.kahfTime) ?: (9 to 0)
         setAlarm(context, nextFridayAt(hm.first, hm.second), pending)
+    }
+
+    /**
+     * Daily khatma-wird reminder (v4.37): armed only while a khatma
+     * is active and the switch is on, at the user's chosen time.
+     * Settings changes, boot, timezone and time changes all flow
+     * through scheduleAll, so it re-arms (or cancels) with them.
+     */
+    fun scheduleQuranWird(context: Context, settings: AppSettings) {
+        val hm = PrayerTimes.parseHhMm(settings.quranReminderTime) ?: (7 to 0)
+        val at = nextDailyAt(hm.first, hm.second)
+        val pending = broadcast(
+            context, ACTION_QURAN_WIRD, REQ_QURAN_WIRD, triggerAt = at
+        )
+        val khatma = com.salawati.app.quran.QuranKhatma.info(
+            settings, DateUtils.todayKey()
+        )
+        if (!settings.quranReminderEnabled || khatma == null || khatma.completed) {
+            alarmManager(context).cancel(pending)
+            return
+        }
+        setAlarm(context, at, pending)
     }
 
     fun scheduleCustom(context: Context, settings: AppSettings) {
@@ -916,6 +941,44 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 ReminderScheduler.scheduleWird(context, settings)
             }
+            ReminderScheduler.ACTION_QURAN_WIRD -> {
+                val intended = intent.getLongExtra(
+                    ReminderScheduler.EXTRA_TRIGGER_AT, 0L
+                )
+                val now = System.currentTimeMillis()
+                // Anti-burst: a delivery deferred more than 3 hours
+                // past its moment (or from a previous day) is dropped
+                // silently, and it announces at most once per day.
+                val punctual = intended > 0L &&
+                    now >= intended - 60_000L && now <= intended + 3 * 60 * 60_000L
+                val khatma = com.salawati.app.quran.QuranKhatma.info(
+                    settings, DateUtils.todayKey()
+                )
+                if (punctual && settings.quranReminderEnabled &&
+                    khatma != null && !khatma.completed && !khatma.wirdDoneToday
+                ) {
+                    val prefs = context.getSharedPreferences(
+                        "zad_adhan_guard", Context.MODE_PRIVATE
+                    )
+                    val key = "quran_wird_" + DateUtils.todayKey()
+                    if (!prefs.getBoolean(key, false)) {
+                        prefs.edit().putBoolean(key, true).apply()
+                        notify(
+                            context,
+                            id = 3600,
+                            channel = ReminderScheduler.CHANNEL_REMINDERS,
+                            title = "ورد الختمة النهاردة 🌿",
+                            text = com.salawati.app.quran.QuranKhatma.rangeLabel(
+                                khatma.wirdStartOrdinal, khatma.wirdEndOrdinal
+                            ) + " · صفحة ${khatma.wirdStartPage} لحد " +
+                                "${khatma.wirdEndPage} · إتمامه +50 نقطة",
+                            alarmSound = false,
+                            openMushaf = true
+                        )
+                    }
+                }
+                ReminderScheduler.scheduleQuranWird(context, settings)
+            }
             ReminderScheduler.ACTION_KAHF -> {
                 if (settings.kahfEnabled) {
                     notify(
@@ -1046,11 +1109,13 @@ class ReminderReceiver : BroadcastReceiver() {
         title: String,
         text: String,
         alarmSound: Boolean,
-        vibrate: Boolean = alarmSound
+        vibrate: Boolean = alarmSound,
+        openMushaf: Boolean = false
     ) {
         ReminderScheduler.ensureChannels(context)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (openMushaf) putExtra(MainActivity.EXTRA_OPEN_MUSHAF, true)
         }
         val pending = PendingIntent.getActivity(
             context, id, openIntent,
