@@ -62,8 +62,9 @@ object AppUpdate {
     // Keep this short (ALaa, v4.19): the important changes only, in
     // brief bullets — not every detail.
     const val WHATS_NEW_TEXT =
-        "• إشعار الأذان يختفي لوحده بعد ما الأذان يخلص.\n" +
-            "• في المسبحة: دوسة واحدة على مربع الذكر تفعّله للعدّ، ودوسة مطولة تفتح هدف اليوم."
+        "• الأذان يكمّل للآخر من غير ما يفصل.\n" +
+            "• الصلاة على النبي ما تدخلش أثناء الأذان، وتيجي بعده.\n" +
+            "• أزرار الصوت تعلّي وتوطّي الأذان وهو شغال، والمستوى يرجع زي ما كان بعده."
 
     fun currentVersion(context: Context): String {
         return try {

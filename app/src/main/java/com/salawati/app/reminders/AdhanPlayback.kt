@@ -14,16 +14,20 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import com.salawati.app.model.Prayer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 /** The adhan currently sounding; drives the in-app top banner. */
 data class AdhanAlert(
@@ -42,8 +46,9 @@ data class AdhanAlert(
  * work for the default sound too.
  */
 object AdhanPlayback {
-    /** Custom muezzin files may play up to this long. */
-    const val CUSTOM_CAP_MS = 4 * 60_000L
+    /** Custom muezzin files may play up to this long (v4.36: raised
+     *  from 4 to 10 minutes so a long muezzin file is never cut). */
+    const val CUSTOM_CAP_MS = 10 * 60_000L
 
     /** The looping default alarm sound stops after this long. */
     const val DEFAULT_CAP_MS = 60_000L
@@ -56,6 +61,19 @@ object AdhanPlayback {
     private var player: MediaPlayer? = null
     private var generation = 0
     private var timeoutRunnable: Runnable? = null
+
+    /**
+     * When the sounding adhan/iqama is expected to finish (real
+     * duration once prepared, otherwise the cap). The salawat
+     * reminder uses it to wait until just after the adhan instead
+     * of sounding over it or being lost (v4.36).
+     */
+    @Volatile
+    var expectedEndAtMillis: Long = 0L
+        private set
+
+    private const val VOLUME_PREFS = "zad_adhan_volume"
+    private const val KEY_SAVED_ALARM_VOLUME = "saved_alarm_volume"
 
     /**
      * Starts the adhan/iqama for [prayer]. [uriString] is the chosen
@@ -75,10 +93,21 @@ object AdhanPlayback {
         embeddedKind: String? = null
     ) {
         val appContext = context.applicationContext
+        // The salawat voice never sounds over the adhan (v4.36): if
+        // it is already playing when the adhan starts, stop it (the
+        // file voice and the TTS fallback alike).
+        SalawatSoundPlayback.stop()
+        SalawatTtsPlayback.stop()
         synchronized(lock) {
             stopLocked(appContext, cancelNotification = false)
             generation++
             val gen = generation
+            // Hardware volume buttons must control the adhan itself
+            // (v4.36): save the device alarm-stream level, set the
+            // stream to the in-app slider level, and play at full
+            // player volume, so volume up/down moves the adhan
+            // directly. stopLocked restores the saved level exactly.
+            applyAlarmStreamVolumeLocked(appContext, volumePercent)
             _active.value = AdhanAlert(prayer.id, prayer.arabicName, notificationId, isIqama)
             val custom = uriString.isNotBlank()
             val embedded = if (custom) null else embeddedKind
@@ -94,9 +123,8 @@ object AdhanPlayback {
             } else {
                 DEFAULT_CAP_MS
             }
-            val runnable = Runnable { stop(appContext) }
-            timeoutRunnable = runnable
-            handler.postDelayed(runnable, cap)
+            expectedEndAtMillis = System.currentTimeMillis() + cap
+            armTimeoutLocked(appContext, gen, cap)
             scheduleCleanupAlarm(appContext, cap)
         }
     }
@@ -113,6 +141,15 @@ object AdhanPlayback {
     private fun stopLocked(context: Context, cancelNotification: Boolean) {
         timeoutRunnable?.let { handler.removeCallbacks(it) }
         timeoutRunnable = null
+        expectedEndAtMillis = 0L
+        // Whatever stopped the adhan (it finished, the shade/banner/
+        // centred-box stop button, or the cleanup alarm in a fresh
+        // process), the alarm-stream level goes back to exactly what
+        // it was before the adhan (v4.36).
+        restoreAlarmStreamVolumeLocked(context)
+        // The foreground service only exists to keep this playback
+        // alive; it goes away with it (v4.36).
+        AdhanPlaybackService.stop(context)
         try {
             player?.stop()
         } catch (_: Throwable) {
@@ -138,6 +175,75 @@ object AdhanPlayback {
                 for (id in 3000..3004) nm.cancel(id)
                 for (id in 3060..3064) nm.cancel(id)
             } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** (Re)arms the hard stop for generation [gen] after [capMs]. */
+    private fun armTimeoutLocked(context: Context, gen: Int, capMs: Long) {
+        timeoutRunnable?.let { handler.removeCallbacks(it) }
+        val runnable = Runnable {
+            synchronized(lock) {
+                if (gen == generation) stopLocked(context, cancelNotification = true)
+            }
+        }
+        timeoutRunnable = runnable
+        handler.postDelayed(runnable, capMs)
+    }
+
+    /**
+     * Sets STREAM_ALARM to the in-app slider level after saving the
+     * device's current level in prefs (committed synchronously, so
+     * even a killed process leaves it restorable by the cleanup
+     * alarm). A stale saved level with nothing sounding (process
+     * killed mid-adhan) is restored first, never overwritten.
+     */
+    private fun applyAlarmStreamVolumeLocked(context: Context, volumePercent: Int) {
+        try {
+            restoreAlarmStreamVolumeLocked(context)
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (max <= 0) return
+            val current = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            context.getSharedPreferences(VOLUME_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_SAVED_ALARM_VOLUME, current).commit()
+            // Same sqrt curve the player volume used before, now on
+            // the stream itself: 0% is silent until one volume-up
+            // press, 100% is the stream maximum.
+            val fraction = kotlin.math.sqrt(volumePercent.coerceIn(0, 100) / 100f)
+            val target = kotlin.math.round(fraction * max).toInt().coerceIn(0, max)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Restores the saved pre-adhan alarm-stream level, if any. */
+    private fun restoreAlarmStreamVolumeLocked(context: Context) {
+        try {
+            val prefs = context.getSharedPreferences(VOLUME_PREFS, Context.MODE_PRIVATE)
+            if (!prefs.contains(KEY_SAVED_ALARM_VOLUME)) return
+            val saved = prefs.getInt(KEY_SAVED_ALARM_VOLUME, -1)
+            prefs.edit().remove(KEY_SAVED_ALARM_VOLUME).commit()
+            if (saved < 0) return
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            am.setStreamVolume(
+                AudioManager.STREAM_ALARM, saved.coerceIn(0, max), 0
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * If a saved pre-adhan volume is lying around with no adhan
+     * sounding (the process was killed mid-adhan and the cleanup
+     * alarm has not fired yet), put the level back now. Safe to
+     * call on boot / app open / reschedule; a no-op while sounding.
+     */
+    fun restoreStaleAlarmVolume(context: Context) {
+        synchronized(lock) {
+            if (_active.value == null) {
+                restoreAlarmStreamVolumeLocked(context.applicationContext)
             }
         }
     }
@@ -230,10 +336,11 @@ object AdhanPlayback {
                     .build()
             )
             mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-            // User adhan-volume slider (0..100); sqrt curve so the
-            // middle of the slider still sounds clearly audible.
-            val v = kotlin.math.sqrt(volumePercent.coerceIn(0, 100) / 100f)
-            mp.setVolume(v, v)
+            // Full player volume (v4.36): the slider level was
+            // applied to STREAM_ALARM itself in start(), so the
+            // hardware volume buttons are the real control while
+            // the adhan sounds.
+            mp.setVolume(1f, 1f)
             mp.isLooping = !custom && embeddedKind == null
             mp.setDataSource(context, uri)
             var started = false
@@ -267,9 +374,21 @@ object AdhanPlayback {
                             -1
                         }
                         if (duration > 0 && !prepared.isLooping) {
+                            // Real end, for the salawat reminder to
+                            // wait until just after the adhan (v4.36).
+                            expectedEndAtMillis =
+                                System.currentTimeMillis() + duration.toLong()
                             scheduleCleanupAlarm(
                                 context, duration.toLong() + 2_000L
                             )
+                        } else if (prepared.isLooping) {
+                            // Fallback default alarm sound loops: its
+                            // shorter cap governs, even when the
+                            // custom file that failed had the long cap.
+                            expectedEndAtMillis =
+                                System.currentTimeMillis() + DEFAULT_CAP_MS
+                            armTimeoutLocked(context, gen, DEFAULT_CAP_MS)
+                            scheduleCleanupAlarm(context, DEFAULT_CAP_MS + 2_000L)
                         }
                     } catch (_: Throwable) {
                         onPlaybackErrorLocked(
@@ -355,6 +474,11 @@ object SalawatSoundPlayback {
         volumePercent: Int = 100,
         onFallback: () -> Unit
     ) {
+        // Never over the adhan/iqama (v4.36), and no TTS fallback
+        // either: the receiver re-arms the salawat reminder for
+        // just after the adhan instead. This also silences a
+        // pre-prayer voice that would land on the adhan itself.
+        if (AdhanPlayback.active.value != null) return
         val appContext = context.applicationContext
         stop()
         val uri = try {
@@ -421,6 +545,79 @@ object SalawatSoundPlayback {
         } catch (_: Throwable) {
         }
         player = null
+    }
+}
+
+/**
+ * Spoken salawat fallback (TTS), tracked so the adhan can stop it
+ * the moment it starts and so it never begins over the adhan
+ * (v4.36). Only used when the embedded/file voice cannot play.
+ */
+object SalawatTtsPlayback {
+    private var tts: TextToSpeech? = null
+
+    fun speak(context: Context) {
+        if (AdhanPlayback.active.value != null) return
+        stop()
+        try {
+            var engine: TextToSpeech? = null
+            engine = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    // The adhan may have started while TTS was
+                    // initialising: stay silent over it.
+                    if (AdhanPlayback.active.value != null) {
+                        engine?.shutdown()
+                        if (tts === engine) tts = null
+                        return@TextToSpeech
+                    }
+                    val result = engine?.setLanguage(Locale("ar"))
+                    if (result != TextToSpeech.LANG_MISSING_DATA &&
+                        result != TextToSpeech.LANG_NOT_SUPPORTED
+                    ) {
+                        engine?.setOnUtteranceProgressListener(
+                            object : UtteranceProgressListener() {
+                                override fun onStart(utteranceId: String?) {}
+                                override fun onDone(utteranceId: String?) {
+                                    engine?.shutdown()
+                                    if (tts === engine) tts = null
+                                }
+                                @Deprecated("deprecated")
+                                override fun onError(utteranceId: String?) {
+                                    engine?.shutdown()
+                                    if (tts === engine) tts = null
+                                }
+                            }
+                        )
+                        engine?.speak(
+                            "اللهم صل وسلم وبارك على نبينا محمد",
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "salawat"
+                        )
+                    } else {
+                        engine?.shutdown()
+                        if (tts === engine) tts = null
+                    }
+                } else {
+                    engine?.shutdown()
+                    if (tts === engine) tts = null
+                }
+            }
+            tts = engine
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun stop() {
+        try {
+            tts?.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            tts?.shutdown()
+        } catch (_: Throwable) {
+        }
+        tts = null
     }
 }
 

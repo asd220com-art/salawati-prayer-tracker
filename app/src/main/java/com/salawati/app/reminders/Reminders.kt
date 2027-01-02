@@ -2,6 +2,7 @@ package com.salawati.app.reminders
 
 import android.app.AlarmManager
 import android.app.NotificationChannel
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -10,8 +11,6 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import com.salawati.app.MainActivity
 import com.salawati.app.R
@@ -24,7 +23,6 @@ import com.salawati.app.ui.PrayerViewModel
 import com.salawati.app.util.DateUtils
 import com.salawati.app.widget.ZadWidgetProvider
 import java.util.Calendar
-import java.util.Locale
 
 object ReminderScheduler {
     const val ACTION_ADHAN = "com.salawati.app.ADHAN"
@@ -73,6 +71,9 @@ object ReminderScheduler {
     }
 
     fun scheduleAll(context: Context, settings: AppSettings) {
+        // A pre-adhan volume level left saved by a killed process
+        // goes back now, unless an adhan is sounding (v4.36).
+        AdhanPlayback.restoreStaleAlarmVolume(context)
         ensureChannels(context)
         scheduleAdhan(context, settings)
         schedulePrePrayer(context, settings)
@@ -311,6 +312,21 @@ object ReminderScheduler {
         setAlarm(context, at, pending)
     }
 
+    /**
+     * One-off salawat alarm at an exact moment (just after the
+     * adhan ends, v4.36), still respecting the user's pause
+     * window. When it fires and plays, the receiver re-arms the
+     * normal interval from there.
+     */
+    fun scheduleSalawatAt(context: Context, settings: AppSettings, atMillis: Long) {
+        if (!settings.salawatEnabled) return
+        val at = salawatResumeAt(
+            settings, atMillis.coerceAtLeast(System.currentTimeMillis() + 1_000L)
+        )
+        val pending = broadcast(context, ACTION_SALAWAT, REQ_SALAWAT, triggerAt = at)
+        setAlarm(context, at, pending)
+    }
+
     fun scheduleAdhkar(context: Context, settings: AppSettings) {
         val morning = broadcast(
             context, ACTION_ADHKAR, REQ_ADHKAR_MORNING, mapOf(EXTRA_KIND to "morning")
@@ -507,6 +523,150 @@ object ReminderScheduler {
     const val CHANNEL_IQAMA = "iqama"
 }
 
+/**
+ * The one builder of the adhan/iqama notification (v4.36): the
+ * receiver posts it for the heads-up / full-screen box, and the
+ * foreground service reuses the exact same notification (same id,
+ * stop action and full-screen intent) for startForeground, so
+ * there is never a second, different adhan notification.
+ */
+object AdhanNotification {
+
+    fun notify(
+        context: Context,
+        prayer: Prayer,
+        notificationId: Int,
+        isIqama: Boolean = false
+    ) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                as NotificationManager
+            nm.notify(notificationId, build(context, prayer, notificationId, isIqama))
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Minimal stand-in if the service ever starts without extras. */
+    fun buildFallback(context: Context): Notification {
+        ReminderScheduler.ensureChannels(context)
+        return NotificationCompat.Builder(
+            context, ReminderScheduler.CHANNEL_ADHAN_CUSTOM
+        )
+            .setSmallIcon(R.drawable.ic_stat_adhan)
+            .setContentTitle("زاد")
+            .setContentText("حي على الصلاة، حي على الفلاح")
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .build()
+    }
+
+    /**
+     * Adhan alert: heads-up banner while unlocked, and a medium
+     * centred box over the lock screen via full-screen intent
+     * (v4.34), titled «حان الآن موعد أذان الفجر» with a working
+     * «إيقاف الأذان» action. Expanding it shows the navy/gold
+     * banner art. How long it peeks and whether it peeks at all
+     * still depends on the device/OEM and channel settings.
+     */
+    fun build(
+        context: Context,
+        prayer: Prayer,
+        notificationId: Int,
+        isIqama: Boolean = false
+    ): Notification {
+        ReminderScheduler.ensureChannels(context)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context, notificationId, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ReminderScheduler.ACTION_STOP_ADHAN
+        }
+        val stopPending = PendingIntent.getBroadcast(
+            context, 1900, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (isIqama) {
+            "إقامة صلاة ${prayer.arabicName}"
+        } else {
+            "حان الآن موعد أذان ${prayer.arabicName}"
+        }
+        val text = if (isIqama) {
+            "قد قامت الصلاة، قد قامت الصلاة"
+        } else {
+            "حي على الصلاة، حي على الفلاح"
+        }
+        val banner = if (isIqama) {
+            null
+        } else {
+            try {
+                AdhanBannerArt.create(prayer.arabicName)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        // Medium centred box over the lock screen (v4.34): when the
+        // screen is off/locked the full-screen intent brings up
+        // AdhanAlertActivity; while unlocked it stays a heads-up.
+        val alertIntent = Intent(context, AdhanAlertActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AdhanAlertActivity.EXTRA_PRAYER_NAME, prayer.arabicName)
+            putExtra(AdhanAlertActivity.EXTRA_IS_IQAMA, isIqama)
+            putExtra(AdhanAlertActivity.EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        val alertPending = PendingIntent.getActivity(
+            context, notificationId + 500, alertIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(
+            context,
+            if (isIqama) {
+                ReminderScheduler.CHANNEL_IQAMA
+            } else {
+                ReminderScheduler.CHANNEL_ADHAN_CUSTOM
+            }
+        )
+            .setFullScreenIntent(alertPending, true)
+            .setSmallIcon(R.drawable.ic_stat_adhan)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSubText("زاد")
+            .setContentIntent(openPending)
+            .setDeleteIntent(stopPending)
+            .setAutoCancel(false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setColor(0xFFD9A93F.toInt())
+            .setVibrate(longArrayOf(0, 500, 250, 500, 250, 800))
+            .setTimeoutAfter(AdhanPlayback.CUSTOM_CAP_MS)
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                if (isIqama) "إيقاف الإقامة" else "إيقاف الأذان",
+                stopPending
+            )
+        if (banner != null) {
+            builder.setLargeIcon(banner)
+            builder.setStyle(
+                NotificationCompat.BigPictureStyle()
+                    .bigPicture(banner)
+                    .bigLargeIcon(null as android.graphics.Bitmap?)
+                    .setBigContentTitle(title)
+                    .setSummaryText(text)
+            )
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
+        return builder.build()
+    }
+}
+
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val settings = try {
@@ -529,10 +689,6 @@ class ReminderReceiver : BroadcastReceiver() {
                     val soundUri = settings.adhanSoundUriFor(prayer)
                     val notificationId = 3000 + prayer.ordinal
                     notifyAdhan(context, prayer, notificationId, soundUri)
-                    // Keep the receiver process alive while the adhan
-                    // sounds (custom file up to its cap, default sound
-                    // looped up to its shorter cap, or until stopped).
-                    val pendingResult = goAsync()
                     AdhanPlayback.start(
                         context, prayer, soundUri, notificationId,
                         volumePercent = settings.adhanVolumePercent,
@@ -542,25 +698,18 @@ class ReminderReceiver : BroadcastReceiver() {
                         // sound at all while the embedded iqama did).
                         embeddedKind = EmbeddedSounds.ADHAN
                     )
-                    Thread {
-                        try {
-                            // Custom file or embedded muezzin alike.
-                            val cap = AdhanPlayback.CUSTOM_CAP_MS
-                            var waited = 0L
-                            while (waited < cap + 5_000L &&
-                                AdhanPlayback.active.value?.notificationId == notificationId
-                            ) {
-                                Thread.sleep(500)
-                                waited += 500
-                            }
-                        } catch (_: Throwable) {
-                        } finally {
-                            try {
-                                pendingResult.finish()
-                            } catch (_: Throwable) {
-                            }
-                        }
-                    }.start()
+                    // A mediaPlayback foreground service owns keeping
+                    // the process alive for the whole adhan (v4.36);
+                    // the receiver thread alone let the system kill
+                    // the process mid-adhan. If the system refuses
+                    // the service start, the old keep-alive thread
+                    // remains as the fallback.
+                    if (!AdhanPlaybackService.start(
+                            context, prayer, notificationId, isIqama = false
+                        )
+                    ) {
+                        keepReceiverAliveWhileSounding(notificationId)
+                    }
                 }
                 ReminderScheduler.scheduleAdhan(context, settings)
                 ZadWidgetProvider.refreshAll(context, settings)
@@ -650,7 +799,6 @@ class ReminderReceiver : BroadcastReceiver() {
                         notifyAdhan(
                             context, prayer, notificationId, soundUri, isIqama = true
                         )
-                        val pendingResult = goAsync()
                         AdhanPlayback.start(
                             context, prayer, soundUri, notificationId,
                             volumePercent = settings.adhanVolumePercent,
@@ -659,25 +807,12 @@ class ReminderReceiver : BroadcastReceiver() {
                             // in the app itself plays (offline).
                             embeddedKind = EmbeddedSounds.IQAMA
                         )
-                        Thread {
-                            try {
-                                // Custom file or embedded iqama voice.
-                                val cap = AdhanPlayback.CUSTOM_CAP_MS
-                                var waited = 0L
-                                while (waited < cap + 5_000L &&
-                                    AdhanPlayback.active.value?.notificationId == notificationId
-                                ) {
-                                    Thread.sleep(500)
-                                    waited += 500
-                                }
-                            } catch (_: Throwable) {
-                            } finally {
-                                try {
-                                    pendingResult.finish()
-                                } catch (_: Throwable) {
-                                }
-                            }
-                        }.start()
+                        if (!AdhanPlaybackService.start(
+                                context, prayer, notificationId, isIqama = true
+                            )
+                        ) {
+                            keepReceiverAliveWhileSounding(notificationId)
+                        }
                     }
                 }
                 ReminderScheduler.scheduleIqama(context, settings)
@@ -697,7 +832,17 @@ class ReminderReceiver : BroadcastReceiver() {
                 // stays silent and the reschedule below waits for the
                 // window to end.
                 val paused = ReminderScheduler.salawatPausedAt(settings, now)
-                if (settings.salawatEnabled && punctual && !paused) {
+                if (settings.salawatEnabled && punctual && !paused &&
+                    AdhanPlayback.active.value != null
+                ) {
+                    // Never over the adhan/iqama (v4.36), and the
+                    // reminder is not lost: it is re-armed for just
+                    // after the adhan is expected to end, and the
+                    // normal interval resumes from that playing.
+                    val endAt = AdhanPlayback.expectedEndAtMillis
+                    val at = if (endAt > now) endAt + 5_000L else now + 30_000L
+                    ReminderScheduler.scheduleSalawatAt(context, settings, at)
+                } else if (settings.salawatEnabled && punctual && !paused) {
                     // Keep the process alive briefly so the sound/TTS can play.
                     val pendingResult = goAsync()
                     val keepAliveMs =
@@ -728,8 +873,12 @@ class ReminderReceiver : BroadcastReceiver() {
                         // app itself, offline, no file needed.
                         playEmbeddedSalawat(context, settings)
                     }
+                    ReminderScheduler.scheduleSalawat(context, settings)
+                } else if (!(settings.salawatEnabled && punctual && !paused)) {
+                    ReminderScheduler.scheduleSalawat(context, settings)
                 }
-                ReminderScheduler.scheduleSalawat(context, settings)
+                // Deferred-over-adhan case: scheduleSalawatAt above
+                // already armed the one-off; do not overwrite it.
             }
             ReminderScheduler.ACTION_ADHKAR -> {
                 val morning = intent.getStringExtra(ReminderScheduler.EXTRA_KIND) == "morning"
@@ -822,6 +971,33 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     /**
+     * Fallback keep-alive when the foreground service could not
+     * start: hold the receiver open while the sound plays (custom
+     * file up to its cap, or until stopped).
+     */
+    private fun keepReceiverAliveWhileSounding(notificationId: Int) {
+        val pendingResult = goAsync()
+        Thread {
+            try {
+                val cap = AdhanPlayback.CUSTOM_CAP_MS
+                var waited = 0L
+                while (waited < cap + 5_000L &&
+                    AdhanPlayback.active.value?.notificationId == notificationId
+                ) {
+                    Thread.sleep(500)
+                    waited += 500
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    pendingResult.finish()
+                } catch (_: Throwable) {
+                }
+            }
+        }.start()
+    }
+
+    /**
      * True only when this adhan is firing at (about) its real prayer
      * time. Alarms the system deferred — Doze, battery restrictions or
      * inexact alarms when exact-alarm permission is off — can be
@@ -853,14 +1029,6 @@ class ReminderReceiver : BroadcastReceiver() {
         return true
     }
 
-    /**
-     * Adhan alert: heads-up banner while unlocked, and a medium
-     * centred box over the lock screen via full-screen intent
-     * (v4.34), titled «حان الآن موعد أذان الفجر» with a working
-     * «إيقاف الأذان» action. Expanding it shows the navy/gold banner art.
-     * How long it peeks and whether it peeks at all still depends on the
-     * device/OEM and the user's channel settings.
-     */
     private fun notifyAdhan(
         context: Context,
         prayer: Prayer,
@@ -868,100 +1036,7 @@ class ReminderReceiver : BroadcastReceiver() {
         soundUri: String,
         isIqama: Boolean = false
     ) {
-        ReminderScheduler.ensureChannels(context)
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openPending = PendingIntent.getActivity(
-            context, notificationId, openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val stopIntent = Intent(context, ReminderReceiver::class.java).apply {
-            action = ReminderScheduler.ACTION_STOP_ADHAN
-        }
-        val stopPending = PendingIntent.getBroadcast(
-            context, 1900, stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val title = if (isIqama) {
-            "إقامة صلاة ${prayer.arabicName}"
-        } else {
-            "حان الآن موعد أذان ${prayer.arabicName}"
-        }
-        val text = if (isIqama) {
-            "قد قامت الصلاة، قد قامت الصلاة"
-        } else {
-            "حي على الصلاة، حي على الفلاح"
-        }
-        val banner = if (isIqama) {
-            null
-        } else {
-            try {
-                AdhanBannerArt.create(prayer.arabicName)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        // Medium centred box over the lock screen (v4.34): when the
-        // screen is off/locked the full-screen intent brings up
-        // AdhanAlertActivity; while unlocked it stays a heads-up.
-        val alertIntent = Intent(context, AdhanAlertActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(AdhanAlertActivity.EXTRA_PRAYER_NAME, prayer.arabicName)
-            putExtra(AdhanAlertActivity.EXTRA_IS_IQAMA, isIqama)
-            putExtra(AdhanAlertActivity.EXTRA_NOTIFICATION_ID, notificationId)
-        }
-        val alertPending = PendingIntent.getActivity(
-            context, notificationId + 500, alertIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val builder = NotificationCompat.Builder(
-            context,
-            if (isIqama) {
-                ReminderScheduler.CHANNEL_IQAMA
-            } else {
-                ReminderScheduler.CHANNEL_ADHAN_CUSTOM
-            }
-        )
-            .setFullScreenIntent(alertPending, true)
-            .setSmallIcon(R.drawable.ic_stat_adhan)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSubText("زاد")
-            .setContentIntent(openPending)
-            .setDeleteIntent(stopPending)
-            .setAutoCancel(false)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setColor(0xFFD9A93F.toInt())
-            .setVibrate(longArrayOf(0, 500, 250, 500, 250, 800))
-            .setTimeoutAfter(AdhanPlayback.CUSTOM_CAP_MS)
-            .addAction(
-                android.R.drawable.ic_media_pause,
-                if (isIqama) "إيقاف الإقامة" else "إيقاف الأذان",
-                stopPending
-            )
-        if (banner != null) {
-            builder.setLargeIcon(banner)
-            builder.setStyle(
-                NotificationCompat.BigPictureStyle()
-                    .bigPicture(banner)
-                    .bigLargeIcon(null as android.graphics.Bitmap?)
-                    .setBigContentTitle(title)
-                    .setSummaryText(text)
-            )
-        } else {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
-        }
-        try {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
-                as NotificationManager
-            nm.notify(notificationId, builder.build())
-        } catch (_: Throwable) {
-        }
+        AdhanNotification.notify(context, prayer, notificationId, isIqama)
     }
 
     private fun notify(
@@ -1028,39 +1103,9 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     private fun speakSalawat(context: Context) {
-        try {
-            var tts: TextToSpeech? = null
-            tts = TextToSpeech(context.applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    val result = tts?.setLanguage(Locale("ar"))
-                    if (result != TextToSpeech.LANG_MISSING_DATA &&
-                        result != TextToSpeech.LANG_NOT_SUPPORTED
-                    ) {
-                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) {}
-                            override fun onDone(utteranceId: String?) {
-                                tts?.shutdown()
-                            }
-                            @Deprecated("deprecated")
-                            override fun onError(utteranceId: String?) {
-                                tts?.shutdown()
-                            }
-                        })
-                        tts?.speak(
-                            "اللهم صل وسلم وبارك على نبينا محمد",
-                            TextToSpeech.QUEUE_FLUSH,
-                            null,
-                            "salawat"
-                        )
-                    } else {
-                        tts?.shutdown()
-                    }
-                } else {
-                    tts?.shutdown()
-                }
-            }
-        } catch (_: Throwable) {
-        }
+        // Tracked TTS (v4.36): never starts over the adhan, and the
+        // adhan stops it the moment it begins.
+        SalawatTtsPlayback.speak(context)
     }
 
     private fun weeklySummaryText(context: Context): String {

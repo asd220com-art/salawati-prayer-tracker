@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -55,6 +56,10 @@ class AdhanAlertActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Hardware volume buttons control the adhan stream while
+        // this box is up over the lock screen (v4.36), with the
+        // system volume UI showing the alarm level.
+        volumeControlStream = AudioManager.STREAM_ALARM
         startedAt = System.currentTimeMillis()
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
